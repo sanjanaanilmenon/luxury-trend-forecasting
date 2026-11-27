@@ -1,0 +1,8 @@
+# Test and local-dev values only; real secrets come from environment variables.
+app:
+  jwt:
+    secret: test-only-jwt-secret-0123456789-abcdefghij
+  internal:
+    secret: test-internal-secret
+  trends:
+    provider: mock
