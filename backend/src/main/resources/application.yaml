@@ -1,0 +1,44 @@
+# Database settings come from environment variables, never this file:
+#   SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
+spring:
+  application:
+    name: trend
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # schema is owned by Flyway
+  threads:
+    virtual:
+      enabled: true        # @Async ingestion/report jobs run on virtual threads
+  cache:
+    cache-names: topTrends,regions
+    caffeine:
+      spec: maximumSize=1000,expireAfterWrite=1h
+  servlet:
+    multipart:
+      max-file-size: 1MB
+  mvc:
+    problemdetails:
+      enabled: true        # one error format (RFC 9457) for every endpoint
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:}            # at least 32 bytes; startup fails without it
+    ttl: 8h
+  internal:
+    secret: ${APP_INTERNAL_SECRET:}       # X-Internal-Secret for /internal/**; blank rejects every call
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  trends:
+    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv (serpapi, dataforseo, official to come)
+    anchor-term: ${APP_TRENDS_ANCHOR_TERM:fashion}
+    default-region: US
+    preset-regions: US,FR,GB,IT,IN
+    history-weeks: 52
+    response-cache-ttl: 7d
