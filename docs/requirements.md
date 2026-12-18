@@ -145,7 +145,7 @@ Acceptance criteria:
 
 **Data source**: Google Trends, using weekly consumer search-interest data. The user chooses the region in the app.
 
-**Regions**: the United States loads by default. The United States, France, the United Kingdom, Italy and India are preset regions, pulled on the weekly schedule. Any other country is pulled on demand the first time a user selects it, then cached until the next weekly refresh.
+**Regions**: the United States loads by default. The United States, France, the United Kingdom, Italy and India are preset regions, pulled on the weekly schedule. Any other country is pulled on demand the first time a user selects it, then cached until the next weekly refresh (see the on-demand region policy in section 9.1).
 
 Each tracked term has a weekly interest series. Its trend score is computed from that series: current level, growth over recent weeks, and how long the rise has lasted, so that sustained trends are separated from one-week spikes. Articles from RSS and news sources are secondary. They supply context and citations for AI summaries and reports, not trend detection.
 
@@ -168,7 +168,7 @@ Each tracked term has a weekly interest series. Its trend score is computed from
 
 1. Maintain the list of tracked terms (colors, materials, silhouettes, products and accessories, aesthetics)
 2. Fetch weekly Google Trends interest for each term in the preset regions (and on demand for other regions)
-3. Store the values as returned. The official API scales them consistently across requests, so terms and requests can be compared directly. With a fallback provider, rescale using the anchor term
+3. Store the values as returned. The official API scales them consistently across requests, so terms and requests can be compared directly. With SerpApi or CSV files, rescale using the anchor term
 4. Score each term from its weekly series (level, growth, how long the rise has lasted)
 5. Fetch supporting content from the secondary sources (RSS feeds, YouTube, Reddit, Wikimedia pageviews), then clean and deduplicate it
 6. Link articles to trends using embeddings, for citations and summaries
@@ -189,7 +189,7 @@ Each tracked term has a weekly interest series. Its trend score is computed from
 | --- | --- | --- | --- |
 | OpenAI API | Embeddings, summaries, report text | Paid, prepaid credit | Cheap at portfolio scale. Gemini's free tier is an alternative. |
 | RSS feeds (Vogue, Business of Fashion, WWD, Highsnobiety) | Article headlines and summaries | Free | Check each site's terms. Many feeds give only excerpts. |
-| Google Trends API (official, alpha) | Primary source: weekly consumer search interest per tracked term and region | Free (confirm quota) | Access is by application. Values are consistently scaled across requests, so no anchor term is needed. Covers a rolling window of about 5 years, with regions and sub-regions (ISO 3166-2). Fallback providers are listed in section 9.1. |
+| Google Trends (via SerpApi, with the official API if approved) | Primary source: weekly consumer search interest per tracked term and region | SerpApi free plan: 250 searches a month. Official API: free (confirm quota). | MVP default is SerpApi, with a manual CSV import as the fallback (sections 9.1 and 9.2). The official API is in alpha and given by application. If granted, it replaces them: its values are consistently scaled across requests, cover a rolling window of about 5 years, and support regions and sub-regions (ISO 3166-2). |
 | Reddit API | Community buzz from fashion subreddits | Free for low volume | Needs OAuth credentials and approval. |
 | YouTube Data API v3 | Video mentions and view counts | Free daily quota | Search calls use up the quota quickly. |
 | Wikimedia Pageviews API | Brand attention over time | Free | No key. Needs a descriptive User-Agent header. |
@@ -200,19 +200,19 @@ TikTok and Instagram are excluded because access is heavily restricted. Scraping
 
 ### 9.1 Google Trends access plan
 
-Access to the official API is granted on a rolling basis and prioritizes verified research and projects, so approval is not guaranteed. The plan is to apply, and to build so that the data provider can be swapped.
+Access to the official API is granted on a rolling basis and prioritizes verified research and projects, so approval is not guaranteed. The MVP therefore uses SerpApi's free plan as the primary provider, with the manual CSV import (section 9.2) as the fallback. The official API replaces them if access is granted. Everything sits behind one provider interface, so the active provider is a configuration choice.
 
 - **Apply** to the official alpha with a concrete use case: weekly search interest for a defined set of fashion terms and regions.
-- **Provider interface**: a `TrendsProvider` with one method (term, region, date range, returning weekly values). Implementations: a mock that returns fixture data (used to build scoring and the dashboard first), a CSV importer for manual weekly downloads (section 9.2), SerpApi, DataForSEO and the official API. The active one is chosen by configuration.
+- **Provider interface**: a `TrendsProvider` with one method (term, region, date range, returning weekly values). Implementations: a mock that returns fixture data (used to build scoring and the dashboard first), SerpApi (primary), a CSV importer for manual weekly downloads (fallback, section 9.2), DataForSEO and the official API. The active one is chosen by configuration. The fallback is used when the primary's monthly quota is used up or a call fails.
 - **HTTP client**: Spring `RestClient` for every provider.
 - **Caching**: store each raw JSON response in a `provider_responses` table (jsonb), keyed by provider, term set, region and date range, with a 7-day lifetime. Then normalize the values into `trend_interest`. Caching avoids repeat calls, but it does not reduce the first pull.
 
-**Fallback providers** (confirm current prices and limits before choosing):
+**Providers** (confirm current prices and limits before choosing):
 
 | Provider | Cost | When to use |
 | --- | --- | --- |
-| SerpApi | Free plan: 250 searches a month. Starter: $25 a month for 1,000 searches. | Default fallback for the reduced MVP |
-| DataForSEO | Pay as you go, billed per task of up to 5 keywords. Minimum deposit listed as $50. | If all preset regions are pulled on a schedule |
+| SerpApi | Free plan: 250 searches a month, 50 an hour. Starter: $25 a month for 1,000 searches. | Primary for the MVP |
+| DataForSEO | Pay as you go, billed per task of up to 5 keywords. Minimum deposit listed as $50. | Upgrade path if the free tier is not enough, for example to pull all preset regions on a schedule |
 | Bright Data SERP API | Advertises a free tier of 5K requests a month | Alternative. Check whether the free tier is recurring or a trial. |
 
 **Scaling**: web-based providers return at most 5 terms per request and scale values from 0 to 100 within that request. Every request therefore includes a shared anchor term, which leaves 4 tracked terms per request. Store the full returned series each week and rescale values with the anchor so growth rates stay consistent. The official API scales values consistently across requests and needs no anchor.
@@ -224,13 +224,25 @@ Access to the official API is granted on a rolling basis and prioritizes verifie
 | Reduced MVP | 60 | United States | 15 | about 65 |
 | Full plan | 120 | US, France, UK, Italy, India | 150 | about 650 |
 
-The reduced MVP fits SerpApi's free tier. The full plan needs a paid plan. Each on-demand region costs another 15 to 30 requests, so cap the number of on-demand regions per month.
+The reduced MVP fits SerpApi's free plan (250 searches a month) and leaves about 185 requests a month for on-demand regions. The full plan needs a paid plan or another provider.
+
+**On-demand region policy**
+
+- Fetch only the top 20 terms by US score for an on-demand region (about 5 requests). The UI says "showing top 20 terms for this region".
+- Run the fetch as an async job. The page shows "fetching this region" and polls for the result.
+- Keep a monthly counter of provider requests (the `provider_usage` table). When it nears the plan limit, stop on-demand fetches and show that the region is unavailable right now.
+- Cache each region's result for 7 days, so a second user choosing the same region costs nothing.
+- Limit each user to one new region per day.
+- Respect the provider's hourly limit (50 searches an hour on the free plan) by queueing requests.
+- Compare terms within a region only. Values are scaled within each region, so scores are not comparable across regions.
+
+**Check before building**: run one SerpApi request (anchor term plus 4 terms, US, a multi-year range) and confirm that it returns weekly points, accepts a region parameter, allows 5 terms per request, and that values rescale cleanly with the anchor. If any of these fails, the request counts above change.
 
 Third-party scrapers sit in a gray area with Google's terms. That is acceptable for a personal project, but label the data "Source: Google Trends" and do not present it as an official Google feed.
 
-### 9.2 Manual CSV import (MVP default)
+### 9.2 Manual CSV import (fallback)
 
-Until the official API or a paid provider is in use, the weekly Google Trends data is downloaded by hand from the Trends website as CSV files and imported. It runs as a `CsvTrendsProvider` behind the same `TrendsProvider` interface, so moving to an automated provider later is a configuration change.
+The weekly Google Trends data can be downloaded by hand from the Trends website as CSV files and imported. It is the fallback when the SerpApi quota is used up or its terms change, and the source for the historical backfill and a stable demo dataset. It runs as a `CsvTrendsProvider` behind the same `TrendsProvider` interface, so switching providers is a configuration change.
 
 - **Scope**: the United States only, about 60 terms. With an anchor term in every file (4 tracked terms per file), that is about 15 downloads a week. Only regions with manual downloads have data, so on-demand regions need an automated provider.
 - **Replace, don't append**: each download is scaled from 0 to 100 within that file. Every week, re-download the same window with the same terms and anchor, and replace that region's series. Never add only the newest week to older data.
@@ -282,6 +294,7 @@ Weekly checklist, kept the same every time:
 | trends | id, label, category (color, material, silhouette, product, aesthetic), first_seen_at, status |
 | trend_interest | trend_id, week_start, region (ISO 3166-2 code), interest |
 | provider_responses | id, provider, request_key, region, payload (jsonb), fetched_at, expires_at |
+| provider_usage | provider, month, request_count |
 | trend_articles | trend_id, article_id, relevance |
 | trend_scores | trend_id, scored_at, score, components (jsonb) |
 | competitors | id, user_id, brand_name, aliases |
@@ -353,7 +366,8 @@ Vercel cannot run a long-lived Spring Boot server, so the backend needs its own 
 | Poor source quality | Curated source list with credibility weights |
 | API rate limits | Caching and scheduled, batched ingestion |
 | Trend noise | Weighted scoring model that discounts one-week spikes |
-| Google Trends API is in alpha, with access by application | Apply early, build behind the `TrendsProvider` interface, cache raw responses, fall back to SerpApi or DataForSEO |
+| Google Trends API is in alpha, with access by application | Apply early, use SerpApi as the primary provider with CSV as the fallback, build behind the `TrendsProvider` interface, cache raw responses |
+| SerpApi free quota (250 searches a month) is used up | Request counter, top-20 on-demand fetches, 7-day cache, per-user region limit, CSV fallback, DataForSEO as the upgrade path |
 | Manual weekly CSV import is missed or done inconsistently | Weekly checklist, import validation, a "data last updated" date on the dashboard |
 | Free-tier limits and cold starts | Loading states, small payloads, pruning old data |
 | LLM cost | Token cap per report, cheap embedding model |
@@ -365,10 +379,11 @@ Vercel cannot run a long-lived Spring Boot server, so the backend needs its own 
 - Complete requirements
 - Design architecture
 - Define data sources
+- Test SerpApi's Google Trends engine with one request (weekly points, region parameter, terms per request)
 
 **Phase 2: MVP**
 
-1. Build the `TrendsProvider` interface with a mock and a CSV importer, then ingest Google Trends and the four secondary sources (RSS, YouTube, Reddit, Wikimedia) into Postgres
+1. Build the `TrendsProvider` interface with a mock, SerpApi and a CSV importer, then ingest Google Trends and the four secondary sources (RSS, YouTube, Reddit, Wikimedia) into Postgres
 2. Build the scoring engine and a basic dashboard
 3. Add embeddings and RAG summaries
 4. Add competitor tracking and weekly reports
@@ -382,7 +397,9 @@ Vercel cannot run a long-lived Spring Boot server, so the backend needs its own 
 ## 18. Open questions
 
 - Which terms are tracked at launch, and who curates the list for each category?
-- Has the Google Trends API alpha application been approved? Until then the plan is a manual weekly CSV import for the US. At what point is a paid or scraper provider worth adding?
+- Has the Google Trends API alpha application been approved? If so, it replaces SerpApi as the primary provider.
+- Does SerpApi's Google Trends engine return weekly points, accept a region parameter and allow 5 terms per request? Test with one request before building.
+- At what point is a paid provider (DataForSEO or a SerpApi paid plan) worth adding?
 - Which specific RSS feeds are included at launch, and which subreddits and YouTube channels or search terms are monitored?
 - Does competitor tracking use brand search interest from Google Trends, news mentions, or both?
 - Which backend host is chosen (Render, Koyeb or Railway)?

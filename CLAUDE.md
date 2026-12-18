@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AI-powered luxury/fashion trend intelligence tool: ingests weekly Google Trends search interest for tracked fashion terms, scores them, and produces AI-generated, citation-backed trend reports. `docs/requirements.md` is the full spec (data model, REST API, pipeline, provider plan) — read the relevant section before implementing a feature.
 
-Current state: `backend/` has the skeleton for every module in the spec: full schema (Flyway V1 + example terms in V2), JWT auth, all section 13 endpoints, `TrendsProvider` with mock + CSV, anchor rescaling, scoring, async ingestion and reports. Still placeholders: report content (no LLM/RAG, no citations), PDF export (501), secondary sources (RSS/YouTube/Reddit/Wikimedia), competitor mention collection, Bucket4j rate limiting, SerpApi/DataForSEO/official providers. The planned React/Vite/TypeScript frontend is not started.
+Current state: `backend/` has the skeleton for every module in the spec: full schema (Flyway V1 + example terms in V2), JWT auth, all section 13 endpoints, `TrendsProvider` with mock + CSV, anchor rescaling, scoring, async ingestion and reports. Still placeholders: report content (no LLM/RAG, no citations), PDF export (501), secondary sources (RSS/YouTube/Reddit/Wikimedia), competitor mention collection, Bucket4j rate limiting, SerpApi/DataForSEO/official providers. `frontend/` is scaffolded (React/Vite/TypeScript, see `frontend/README.md`): auth (JWT in memory, route guard), API client, starter dashboard. Trend detail, competitors and reports pages are not built yet.
 
 Backend layout (package-by-feature under `com.luxuryforecast.trend`): `auth`, `user`, `trends`, `region`, `provider` (TrendsProvider impls, CSV parser, `provider_responses` cache), `ingest` (pipeline, CSV import, anchor rescaling), `scoring`, `content` (sources/articles), `competitor`, `report`, `config`, `common`. The `test` profile (`application-test.yaml`) sets test secrets and the mock provider; `spring-boot:test-run` uses it.
 
@@ -24,6 +24,10 @@ Run from `backend/` (use `mvnw.cmd` on Windows cmd/PowerShell, `./mvnw` in bash)
 - Tests and `spring-boot:test-run` require Docker running (Testcontainers starts `pgvector/pgvector:pg17` via `TestcontainersConfiguration` with `@ServiceConnection`; plain `postgres` lacks the `vector` extension the schema needs).
 - Required env vars for a real run: `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `APP_JWT_SECRET` (≥32 bytes, startup fails otherwise), `APP_INTERNAL_SECRET`; optional `APP_TRENDS_PROVIDER` (`csv` default, `mock`), `APP_CORS_ALLOWED_ORIGINS`.
 - `application.yaml` has no datasource configured; plain `spring-boot:run` needs DB settings supplied via environment variables (secrets/DB URL must stay in env vars; `.env` is gitignored and Claude is denied reading it).
+
+## Frontend commands
+
+Run from `frontend/`: `npm run dev` (Vite on :5173, proxies `/api` to :8080), `npm test` (Vitest), `npm run build` (tsc + Vite), `npm run lint` (oxlint), `npm run gen:api` (OpenAPI types from the running backend).
 
 ## Stack notes
 
