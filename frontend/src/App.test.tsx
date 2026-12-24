@@ -1,12 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 
-import { RequireAuth } from './auth/RequireAuth'
-import { Layout } from './components/Layout'
-import { DashboardPage } from './pages/DashboardPage'
-import { LoginPage } from './pages/LoginPage'
+import { AppRoutes } from './routes'
 import { mockFetch, renderWithProviders } from './test/render'
 
 const trendsResponse = {
@@ -23,19 +19,6 @@ const trendsResponse = {
     totalElements: 2,
     totalPages: 1,
   },
-}
-
-function AppRoutes() {
-  return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route element={<RequireAuth />}>
-        <Route element={<Layout />}>
-          <Route index element={<DashboardPage />} />
-        </Route>
-      </Route>
-    </Routes>
-  )
 }
 
 describe('auth flow', () => {
