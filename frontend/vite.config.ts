@@ -4,12 +4,13 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // In dev, /api is proxied to the Spring Boot backend so no CORS setup is needed.
+// Set BACKEND_URL when the backend runs on another port (e.g. 8080 is taken by another project).
 // In production, VITE_API_BASE_URL points at the deployed backend instead.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8080',
+      '/api': process.env.BACKEND_URL ?? 'http://localhost:8080',
     },
   },
   test: {

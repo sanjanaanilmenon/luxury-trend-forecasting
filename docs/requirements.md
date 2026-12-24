@@ -168,7 +168,7 @@ Each tracked term has a weekly interest series. Its trend score is computed from
 
 1. Maintain the list of tracked terms (colors, materials, silhouettes, products and accessories, aesthetics)
 2. Fetch weekly Google Trends interest for each term in the preset regions (and on demand for other regions)
-3. Store the values as returned. The official API scales them consistently across requests, so terms and requests can be compared directly. With SerpApi or CSV files, rescale using the anchor term
+3. Rescale the values using the anchor term, so terms from different requests can be compared, then store them
 4. Score each term from its weekly series (level, growth, how long the rise has lasted)
 5. Fetch supporting content from the secondary sources (RSS feeds, YouTube, Reddit, Wikimedia pageviews), then clean and deduplicate it
 6. Link articles to trends using embeddings, for citations and summaries
@@ -189,7 +189,7 @@ Each tracked term has a weekly interest series. Its trend score is computed from
 | --- | --- | --- | --- |
 | OpenAI API | Embeddings, summaries, report text | Paid, prepaid credit | Cheap at portfolio scale. Gemini's free tier is an alternative. |
 | RSS feeds (Vogue, Business of Fashion, WWD, Highsnobiety) | Article headlines and summaries | Free | Check each site's terms. Many feeds give only excerpts. |
-| Google Trends (via SerpApi, with the official API if approved) | Primary source: weekly consumer search interest per tracked term and region | SerpApi free plan: 250 searches a month. Official API: free (confirm quota). | MVP default is SerpApi, with a manual CSV import as the fallback (sections 9.1 and 9.2). The official API is in alpha and given by application. If granted, it replaces them: its values are consistently scaled across requests, cover a rolling window of about 5 years, and support regions and sub-regions (ISO 3166-2). |
+| Google Trends (via SerpApi) | Primary source: weekly consumer search interest per tracked term and region | SerpApi free plan: 250 searches a month. | MVP default is SerpApi, with a manual CSV import as the fallback (sections 9.1 and 9.2). |
 | Reddit API | Community buzz from fashion subreddits | Free for low volume | Needs OAuth credentials and approval. |
 | YouTube Data API v3 | Video mentions and view counts | Free daily quota | Search calls use up the quota quickly. |
 | Wikimedia Pageviews API | Brand attention over time | Free | No key. Needs a descriptive User-Agent header. |
@@ -200,10 +200,9 @@ TikTok and Instagram are excluded because access is heavily restricted. Scraping
 
 ### 9.1 Google Trends access plan
 
-Access to the official API is granted on a rolling basis and prioritizes verified research and projects, so approval is not guaranteed. The MVP therefore uses SerpApi's free plan as the primary provider, with the manual CSV import (section 9.2) as the fallback. The official API replaces them if access is granted. Everything sits behind one provider interface, so the active provider is a configuration choice.
+The MVP uses SerpApi's free plan as the primary provider, with the manual CSV import (section 9.2) as the fallback. Everything sits behind one provider interface, so the active provider is a configuration choice.
 
-- **Apply** to the official alpha with a concrete use case: weekly search interest for a defined set of fashion terms and regions.
-- **Provider interface**: a `TrendsProvider` with one method (term, region, date range, returning weekly values). Implementations: a mock that returns fixture data (used to build scoring and the dashboard first), SerpApi (primary), a CSV importer for manual weekly downloads (fallback, section 9.2), DataForSEO and the official API. The active one is chosen by configuration. The fallback is used when the primary's monthly quota is used up or a call fails.
+- **Provider interface**: a `TrendsProvider` with one method (term, region, date range, returning weekly values). Implementations: a mock that returns fixture data (used to build scoring and the dashboard first), SerpApi (primary), a CSV importer for manual weekly downloads (fallback, section 9.2) and DataForSEO. The active one is chosen by configuration. The fallback is used when the primary's monthly quota is used up or a call fails.
 - **HTTP client**: Spring `RestClient` for every provider.
 - **Caching**: store each raw JSON response in a `provider_responses` table (jsonb), keyed by provider, term set, region and date range, with a 7-day lifetime. Then normalize the values into `trend_interest`. Caching avoids repeat calls, but it does not reduce the first pull.
 
@@ -215,7 +214,7 @@ Access to the official API is granted on a rolling basis and prioritizes verifie
 | DataForSEO | Pay as you go, billed per task of up to 5 keywords. Minimum deposit listed as $50. | Upgrade path if the free tier is not enough, for example to pull all preset regions on a schedule |
 | Bright Data SERP API | Advertises a free tier of 5K requests a month | Alternative. Check whether the free tier is recurring or a trial. |
 
-**Scaling**: web-based providers return at most 5 terms per request and scale values from 0 to 100 within that request. Every request therefore includes a shared anchor term, which leaves 4 tracked terms per request. Store the full returned series each week and rescale values with the anchor so growth rates stay consistent. The official API scales values consistently across requests and needs no anchor.
+**Scaling**: web-based providers return at most 5 terms per request and scale values from 0 to 100 within that request. Every request therefore includes a shared anchor term, which leaves 4 tracked terms per request. Store the full returned series each week and rescale values with the anchor so growth rates stay consistent.
 
 **Request budget** (requests per region per week = terms ÷ 4):
 
@@ -306,7 +305,7 @@ Notes:
 - Store cleaned article text, not full HTML. Free database tiers cap storage, so prune old rows.
 - Manage the schema with Flyway migrations kept in the repo.
 
-**Measuring prediction accuracy**: backtest by checking whether terms the system flagged as rising in the past later reached higher search interest or appeared in mainstream coverage, and record the hit rate. The official Google Trends API covers a rolling window of about 5 years, which limits how far back a backtest can go.
+**Measuring prediction accuracy**: backtest by checking whether terms the system flagged as rising in the past later reached higher search interest or appeared in mainstream coverage, and record the hit rate.
 
 ## 13. REST API
 
@@ -366,7 +365,7 @@ Vercel cannot run a long-lived Spring Boot server, so the backend needs its own 
 | Poor source quality | Curated source list with credibility weights |
 | API rate limits | Caching and scheduled, batched ingestion |
 | Trend noise | Weighted scoring model that discounts one-week spikes |
-| Google Trends API is in alpha, with access by application | Apply early, use SerpApi as the primary provider with CSV as the fallback, build behind the `TrendsProvider` interface, cache raw responses |
+| SerpApi changes its terms or stops working | Fall back to CSV import, build behind the `TrendsProvider` interface, cache raw responses |
 | SerpApi free quota (250 searches a month) is used up | Request counter, top-20 on-demand fetches, 7-day cache, per-user region limit, CSV fallback, DataForSEO as the upgrade path |
 | Manual weekly CSV import is missed or done inconsistently | Weekly checklist, import validation, a "data last updated" date on the dashboard |
 | Free-tier limits and cold starts | Loading states, small payloads, pruning old data |
@@ -397,7 +396,6 @@ Vercel cannot run a long-lived Spring Boot server, so the backend needs its own 
 ## 18. Open questions
 
 - Which terms are tracked at launch, and who curates the list for each category?
-- Has the Google Trends API alpha application been approved? If so, it replaces SerpApi as the primary provider.
 - Does SerpApi's Google Trends engine return weekly points, accept a region parameter and allow 5 terms per request? Test with one request before building.
 - At what point is a paid provider (DataForSEO or a SerpApi paid plan) worth adding?
 - Which specific RSS feeds are included at launch, and which subreddits and YouTube channels or search terms are monitored?
