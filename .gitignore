@@ -3,3 +3,7 @@
 target/
 .claude/
 .vscode/
+
+# JVM crash logs
+hs_err_pid*.log
+replay_pid*.log

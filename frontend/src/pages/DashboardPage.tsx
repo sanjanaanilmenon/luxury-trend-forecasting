@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { CATEGORIES, useRegions, useTopTrends } from '../api/trends'
 import { QueryState } from '../components/QueryState'
@@ -75,7 +75,11 @@ export function DashboardPage() {
               <tbody>
                 {(data.trends?.items ?? []).map((t) => (
                   <tr key={t.id} className="border-t border-stone-100">
-                    <td className="px-4 py-2 capitalize">{t.label}</td>
+                    <td className="px-4 py-2 capitalize">
+                      <Link to={`/trends/${t.id}?region=${region}`} className="hover:underline">
+                        {t.label}
+                      </Link>
+                    </td>
                     <td className="px-4 py-2 text-stone-500">{t.category?.toLowerCase()}</td>
                     <td className="px-4 py-2 text-right tabular-nums">{t.score?.toFixed(1) ?? '–'}</td>
                   </tr>

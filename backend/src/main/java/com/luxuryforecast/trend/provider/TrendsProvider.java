@@ -1,8 +1,10 @@
 package com.luxuryforecast.trend.provider;
 
+import java.util.Optional;
+
 /**
  * Source of weekly Google Trends search interest (requirements section 9.1). The active implementation is chosen
- * with {@code app.trends.provider}: {@code mock}, {@code csv}, and later SerpApi, DataForSEO or the official API
+ * with {@code app.trends.provider}: {@code mock}, {@code csv}, {@code serpapi}, and later DataForSEO
  * (each using Spring {@code RestClient}).
  * <p>
  * Fetching and parsing are separate so the raw response can be cached in {@code provider_responses} and parsed
@@ -15,7 +17,7 @@ public interface TrendsProvider {
 
 	/**
 	 * True for web-based providers that scale 0-100 within each request; their requests must include the anchor
-	 * term. False for the official API, which scales consistently across requests.
+	 * term. False for a provider that scales consistently across requests.
 	 */
 	boolean requiresAnchor();
 
@@ -25,6 +27,11 @@ public interface TrendsProvider {
 	/** False when data arrives another way (the manual CSV import) and scheduled ingestion should only rescore. */
 	default boolean supportsAutomatedFetch() {
 		return true;
+	}
+
+	/** Quota enforced before each {@link #fetchRaw}; empty when requests are free and unlimited. */
+	default Optional<RequestLimits> requestLimits() {
+		return Optional.empty();
 	}
 
 	/** Calls the provider and returns its raw response as JSON. */

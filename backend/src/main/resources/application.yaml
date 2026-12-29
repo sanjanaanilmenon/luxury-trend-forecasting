@@ -36,9 +36,16 @@ app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   trends:
-    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv (serpapi, dataforseo, official to come)
+    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv | serpapi (dataforseo to come)
     anchor-term: ${APP_TRENDS_ANCHOR_TERM:fashion}
     default-region: US
     preset-regions: US,FR,GB,IT,IN
     history-weeks: 52
     response-cache-ttl: 7d
+    on-demand-term-limit: 20
+    serpapi:
+      api-key: ${SERPAPI_API_KEY:}        # required when provider is serpapi; startup fails without it
+      base-url: https://serpapi.com
+      monthly-limit: 250                  # free plan
+      on-demand-monthly-limit: 180        # on-demand pulls stop here; the rest is kept for the weekly run
+      hourly-limit: 50
