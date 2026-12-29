@@ -49,3 +49,34 @@ app:
       monthly-limit: 250                  # free plan
       on-demand-monthly-limit: 180        # on-demand pulls stop here; the rest is kept for the weekly run
       hourly-limit: 50
+  content:                                # secondary sources: citations, summaries, competitor mentions
+    user-agent: ${APP_CONTENT_USER_AGENT:fashion-trend-research/1.0 (content aggregator)}
+    connect-timeout: 10s
+    read-timeout: 30s
+    max-response-size: 5MB
+    max-articles-per-source: 100
+    max-content-length: 8000              # characters of plain text kept per article
+    retention-days: 120                   # older articles are deleted
+    recount-days: 14                      # competitor mentions are recounted this far back on every run
+    rss:
+      enabled: true
+    youtube:
+      api-key: ${YOUTUBE_API_KEY:}        # blank disables YouTube
+      base-url: https://www.googleapis.com
+      queries: luxury fashion trends,fashion week runway trends
+      max-searches-per-run: 2             # a search is the most expensive call in the free daily quota
+      results-per-search: 25
+      lookback-days: 7
+    reddit:
+      client-id: ${REDDIT_CLIENT_ID:}     # blank id or secret disables Reddit
+      client-secret: ${REDDIT_CLIENT_SECRET:}
+      auth-url: https://www.reddit.com
+      base-url: https://oauth.reddit.com
+      subreddits: fashion,femalefashionadvice,malefashionadvice,handbags
+      posts-per-subreddit: 25
+    wikimedia:
+      enabled: true
+      base-url: https://wikimedia.org
+      project: en.wikipedia
+      history-days: 90                    # pulled the first time a brand is seen
+      max-brands-per-run: 200

@@ -6,3 +6,13 @@ app:
     secret: test-internal-secret
   trends:
     provider: mock
+  content:   # tests and local dev never call the real sources, even when keys are set in the environment
+    rss:
+      enabled: false
+    youtube:
+      api-key: ""
+    reddit:
+      client-id: ""
+      client-secret: ""
+    wikimedia:
+      enabled: false
