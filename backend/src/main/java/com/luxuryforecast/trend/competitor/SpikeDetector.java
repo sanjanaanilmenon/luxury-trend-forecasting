@@ -16,6 +16,12 @@ public final class SpikeDetector {
 	/** z-score at or above which a day is highlighted as a spike. */
 	public static final double SPIKE_THRESHOLD = 2.0;
 
+	/**
+	 * Smallest deviation used, in mentions. Without it a brand with a flat baseline could never spike, and one stray
+	 * mention of a rarely named brand would.
+	 */
+	static final double MIN_STANDARD_DEVIATION = 1.0;
+
 	private SpikeDetector() {
 	}
 
@@ -30,8 +36,8 @@ public final class SpikeDetector {
 			}
 			double mean = window.stream().mapToInt(Integer::intValue).average().orElse(0);
 			double variance = window.stream().mapToDouble(c -> (c - mean) * (c - mean)).sum() / window.size();
-			double std = Math.sqrt(variance);
-			out.add((std == 0) ? 0.0 : (dailyCounts.get(i) - mean) / std);
+			double std = Math.max(Math.sqrt(variance), MIN_STANDARD_DEVIATION);
+			out.add((dailyCounts.get(i) - mean) / std);
 		}
 		return out;
 	}
