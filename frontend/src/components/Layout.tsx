@@ -2,7 +2,10 @@ import { NavLink, Outlet } from 'react-router-dom'
 
 import { useAuth } from '../auth/AuthContext'
 
-const navItems = [{ to: '/', label: 'Dashboard' }]
+const navItems = [
+  { to: '/', label: 'Dashboard', end: true },
+  { to: '/reports', label: 'Reports', end: false },
+]
 
 export function Layout() {
   const { logout } = useAuth()
@@ -16,7 +19,7 @@ export function Layout() {
               <NavLink
                 key={item.to}
                 to={item.to}
-                end
+                end={item.end}
                 className={({ isActive }) => (isActive ? 'font-semibold' : 'text-stone-500 hover:text-stone-900')}
               >
                 {item.label}

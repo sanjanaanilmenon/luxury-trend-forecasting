@@ -23,10 +23,10 @@ npm run gen:api    # regenerate API types from the running backend's OpenAPI spe
 
 ## Layout
 
-- `src/api/`: `client.ts` (fetch wrapper: JWT header, problem-details errors, 401 → sign out), `types.ts` (API types), `trends.ts` (TanStack Query hooks)
+- `src/api/`: `client.ts` (fetch wrapper: JWT header, problem-details errors, 401 → sign out), `types.ts` (API types), `trends.ts` and `reports.ts` (TanStack Query hooks)
 - `src/auth/`: `AuthContext` (JWT kept in memory only) and the `RequireAuth` route guard
 - `src/components/`: `Layout` (header and nav), `QueryState` (loading / error / empty states)
-- `src/pages/`: `LoginPage` (sign in and register), `DashboardPage` (top trends with region and category filters)
+- `src/pages/`: `LoginPage` (sign in and register), `DashboardPage` (top trends with region and category filters), `TrendDetailPage`, `ReportsPage` (start a report), `ReportPage` (polls until ready, then shows it)
 
 ## Configuration
 

@@ -19,11 +19,11 @@ export function renderWithProviders(ui: ReactNode, { route = '/' }: { route?: st
 
 /** Stubs fetch with responses keyed by "METHOD path" (query string ignored). Returns the recorded calls. */
 export function mockFetch(routes: Record<string, { status?: number; body?: unknown }>) {
-  const calls: { method: string; url: string; headers: Headers }[] = []
+  const calls: { method: string; url: string; headers: Headers; body: unknown }[] = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
-    calls.push({ method, url, headers: new Headers(init?.headers) })
+    calls.push({ method, url, headers: new Headers(init?.headers), body: init?.body })
     const route = routes[`${method} ${url.split('?')[0]}`]
     if (!route) return new Response(JSON.stringify({ title: `No mock for ${method} ${url}` }), { status: 500 })
     const status = route.status ?? 200

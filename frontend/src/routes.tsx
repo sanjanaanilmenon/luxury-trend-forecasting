@@ -5,9 +5,11 @@ import { RequireAuth } from './auth/RequireAuth'
 import { Layout } from './components/Layout'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { ReportsPage } from './pages/ReportsPage'
 
-// Loaded on demand so the charting library stays out of the login and dashboard bundle.
+// Loaded on demand so the charting and markdown libraries stay out of the login and dashboard bundle.
 const TrendDetailPage = lazy(() => import('./pages/TrendDetailPage'))
+const ReportPage = lazy(() => import('./pages/ReportPage'))
 
 const pageFallback = (
   <p role="status" className="py-8 text-center text-stone-500">
@@ -28,6 +30,15 @@ export function AppRoutes() {
             element={
               <Suspense fallback={pageFallback}>
                 <TrendDetailPage />
+              </Suspense>
+            }
+          />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route
+            path="reports/:id"
+            element={
+              <Suspense fallback={pageFallback}>
+                <ReportPage />
               </Suspense>
             }
           />

@@ -1,4 +1,5 @@
-// API types, hand-written to mirror the backend DTOs (AuthDtos, TrendDtos, RegionService.Region, PageResponse).
+// API types, hand-written to mirror the backend DTOs (AuthDtos, TrendDtos, ReportDtos, RegionService.Region,
+// PageResponse).
 // TODO: run `npm run gen:api` with the backend up to produce src/api/schema.d.ts from springdoc's OpenAPI spec,
 // then re-export from there so the types cannot drift from the Java records.
 
@@ -95,4 +96,30 @@ export interface TrendHistory {
   region: string
   interest: InterestPoint[]
   scores: ScorePoint[]
+}
+
+export type ReportStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+
+export interface ReportCreated {
+  id: number
+  status: ReportStatus
+}
+
+export interface Citation {
+  index: number
+  articleId: number
+  title: string
+  url: string
+}
+
+/** content and citations are null until the report completes; error is set only when it fails. */
+export interface ReportResponse {
+  id: number
+  status: ReportStatus
+  region: string
+  content: string | null
+  citations: Citation[] | null
+  error: string | null
+  createdAt: string
+  completedAt: string | null
 }

@@ -1,7 +1,8 @@
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { CATEGORIES, useRegions, useTopTrends } from '../api/trends'
+import { CATEGORIES, useTopTrends } from '../api/trends'
 import { QueryState } from '../components/QueryState'
+import { RegionSelect } from '../components/RegionSelect'
 
 /**
  * Starter dashboard: top trends for a region and category. Region and category live in the URL so a view can be
@@ -12,7 +13,6 @@ export function DashboardPage() {
   const region = params.get('region') ?? 'US'
   const category = params.get('category') ?? ''
 
-  const regions = useRegions()
   const trends = useTopTrends({ region, category: category || undefined })
 
   function update(key: string, value: string) {
@@ -26,20 +26,7 @@ export function DashboardPage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-4">
         <h1 className="mr-auto font-serif text-2xl">Top trends</h1>
-        <label className="text-sm">
-          Region
-          <select
-            value={region}
-            onChange={(e) => update('region', e.target.value)}
-            className="ml-2 rounded-md border border-stone-300 bg-white px-2 py-1"
-          >
-            {(regions.data ?? [{ code: 'US', name: 'United States' }]).map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <RegionSelect value={region} onChange={(value) => update('region', value)} />
         <label className="text-sm">
           Category
           <select
