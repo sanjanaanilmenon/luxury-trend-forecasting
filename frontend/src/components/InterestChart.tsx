@@ -31,7 +31,7 @@ export function InterestChart({ points }: { points: InterestPoint[] }) {
             labelFormatter={(w) => `Week of ${formatDate(String(w))}`}
             formatter={(value) => [value, 'Interest']}
           />
-          <Line type="monotone" dataKey="interest" stroke="#1c1917" strokeWidth={2} dot={false} />
+          <Line type="monotone" dataKey="interest" stroke="#1c1917" strokeWidth={2} dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </figure>

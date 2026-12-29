@@ -1,10 +1,11 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { useTrendDetail, useTrendHistory } from '../api/trends'
-import type { ArticleRef } from '../api/types'
+import type { ArticleRef, TrendHistory } from '../api/types'
 import { InterestChart } from '../components/InterestChart'
 import { QueryState } from '../components/QueryState'
 import { ScoreBreakdown } from '../components/ScoreBreakdown'
+import { ScoreHistory } from '../components/ScoreHistory'
 import { formatCategory } from '../lib/format'
 
 export default function TrendDetailPage() {
@@ -33,22 +34,10 @@ export default function TrendDetailPage() {
               </p>
             </header>
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <section aria-labelledby="interest-heading" className="rounded-lg bg-white p-5 shadow-sm lg:col-span-2">
-                <h2 id="interest-heading" className="font-serif text-lg">
-                  Weekly search interest
-                </h2>
-                <QueryState
-                  query={history}
-                  isEmpty={(h) => h.interest.length === 0}
-                  empty="No search interest data for this region yet."
-                >
-                  {(h) => <InterestChart points={h.interest} />}
-                </QueryState>
-                <p className="mt-2 text-xs text-stone-500">
-                  Source: Google Trends. Values and scores are not comparable across regions.
-                </p>
-              </section>
+            <div className="grid items-start gap-6 lg:grid-cols-3">
+              <div className="min-w-0 lg:col-span-2">
+                <QueryState query={history}>{(h) => <History history={h} />}</QueryState>
+              </div>
 
               {trend.latestScore ? (
                 <ScoreBreakdown score={trend.latestScore} />
@@ -63,6 +52,33 @@ export default function TrendDetailPage() {
           </>
         )}
       </QueryState>
+    </div>
+  )
+}
+
+function History({ history }: { history: TrendHistory }) {
+  return (
+    <div className="space-y-6">
+      <section aria-labelledby="interest-heading" className="rounded-lg bg-white p-5 shadow-sm">
+        <h2 id="interest-heading" className="font-serif text-lg">
+          Weekly search interest
+        </h2>
+        {history.interest.length === 0 ? (
+          <p className="py-8 text-center text-stone-500">No search interest data for this region yet.</p>
+        ) : (
+          <InterestChart points={history.interest} />
+        )}
+        <p className="mt-2 text-xs text-stone-500">
+          Source: Google Trends. Values and scores are not comparable across regions.
+        </p>
+      </section>
+
+      <section aria-labelledby="score-history-heading" className="rounded-lg bg-white p-5 shadow-sm">
+        <h2 id="score-history-heading" className="font-serif text-lg">
+          Score history
+        </h2>
+        <ScoreHistory scores={history.scores} />
+      </section>
     </div>
   )
 }
