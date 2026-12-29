@@ -16,3 +16,5 @@ app:
       client-secret: ""
     wikimedia:
       enabled: false
+  ai:
+    api-key: ""   # never pick up a real key from the environment

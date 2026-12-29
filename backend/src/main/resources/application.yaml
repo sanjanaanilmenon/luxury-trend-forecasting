@@ -80,3 +80,29 @@ app:
       project: en.wikipedia
       history-days: 90                    # pulled the first time a brand is seen
       max-brands-per-run: 200
+  ai:
+    api-key: ${OPENAI_API_KEY:}             # optional; blank means keyword linking and reports written without AI
+    base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    chat-model: ${OPENAI_CHAT_MODEL:gpt-6-luna}
+    reasoning-effort: low                 # blank leaves it out, for models that do not support it
+    embedding-model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}  # after a change, set articles.embedding to null
+    connect-timeout: 5s
+    read-timeout: 45s
+    linking:
+      batch-size: 50                      # articles per embeddings request
+      max-article-chars: 6000             # keeps one article under the 8,192 token input limit
+      min-relevance: 0.35                 # cosine similarity; tune once real articles are linked
+      max-articles-per-trend: 10
+      lookback: 90d                       # older articles are not linked
+  reports:
+    rate-limit:
+      requests: ${APP_REPORTS_RATE_LIMIT:5}   # per user and period; 429 beyond that
+      period: 1h
+    time-budget: 45s                      # must stay under the 60 second target
+    max-tokens: 16000                     # prompt + output of one report
+    max-output-tokens: 6000               # includes the model's reasoning tokens
+    top-trends: 10
+    articles-per-trend: 3
+    max-sources: 15
+    excerpt-chars: 900
+    cache-ttl: 6h                         # unchanged data reuses the generated text instead of paying again

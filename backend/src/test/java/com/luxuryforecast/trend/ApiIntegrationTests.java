@@ -79,7 +79,7 @@ class ApiIntegrationTests {
 		await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
 			String report = getBody("/api/reports/" + reportId, token);
 			assertThat(JsonPath.<String>read(report, "$.status")).isEqualTo("COMPLETED");
-			assertThat(JsonPath.<String>read(report, "$.content")).contains("Trend report: US");
+			assertThat(JsonPath.<String>read(report, "$.content")).contains("Trend report: US", "without AI");
 		});
 	}
 

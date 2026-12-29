@@ -6,8 +6,11 @@ import com.luxuryforecast.trend.common.CurrentUser;
 import com.luxuryforecast.trend.report.ReportDtos.CreateReportRequest;
 import com.luxuryforecast.trend.report.ReportDtos.ReportCreated;
 import com.luxuryforecast.trend.report.ReportDtos.ReportResponse;
+import com.luxuryforecast.trend.report.ReportService.PdfFile;
 
-import org.springframework.http.HttpStatus;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -17,7 +20,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/reports")
@@ -42,11 +44,15 @@ class ReportController {
 		return this.service.get(CurrentUser.id(jwt), id);
 	}
 
-	/** PDF export with OpenPDF is not implemented yet. */
+	/** 409 until the report is COMPLETED. */
 	@GetMapping("/{id}/export")
 	ResponseEntity<byte[]> export(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
-		this.service.get(CurrentUser.id(jwt), id);
-		throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "PDF export is not implemented yet");
+		PdfFile pdf = this.service.export(CurrentUser.id(jwt), id);
+		return ResponseEntity.ok()
+			.contentType(MediaType.APPLICATION_PDF)
+			.header(HttpHeaders.CONTENT_DISPOSITION,
+					ContentDisposition.attachment().filename(pdf.name()).build().toString())
+			.body(pdf.bytes());
 	}
 
 }
