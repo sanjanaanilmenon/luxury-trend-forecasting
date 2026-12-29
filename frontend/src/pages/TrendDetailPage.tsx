@@ -10,7 +10,7 @@ import { formatCategory } from '../lib/format'
 export default function TrendDetailPage() {
   const { id } = useParams()
   const [params] = useSearchParams()
-  const region = params.get('region') ?? 'US'
+  const region = (params.get('region') || 'US').toUpperCase()
   const trendId = Number(id)
 
   const detail = useTrendDetail(trendId, region)
@@ -45,7 +45,9 @@ export default function TrendDetailPage() {
                 >
                   {(h) => <InterestChart points={h.interest} />}
                 </QueryState>
-                <p className="mt-2 text-xs text-stone-500">Source: Google Trends</p>
+                <p className="mt-2 text-xs text-stone-500">
+                  Source: Google Trends. Values and scores are not comparable across regions.
+                </p>
               </section>
 
               {trend.latestScore ? (

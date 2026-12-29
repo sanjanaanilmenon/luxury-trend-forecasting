@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 
-import { api } from './client'
+import { api, apiBlob } from './client'
+import { saveBlob } from '../lib/download'
 import type { ReportCreated, ReportResponse, ReportStatus } from './types'
 
 export const REPORT_POLL_MS = 2000
@@ -23,5 +24,15 @@ export function useReport(id: string) {
     queryKey: ['report', id],
     queryFn: () => api<ReportResponse>(`/api/reports/${encodeURIComponent(id)}`),
     refetchInterval: ({ state }) => (state.data && isInProgress(state.data.status) ? REPORT_POLL_MS : false),
+  })
+}
+
+/** Downloads a completed report as a PDF. Fetched rather than linked to, because the request needs the JWT. */
+export function useExportReport() {
+  return useMutation({
+    mutationFn: async (report: Pick<ReportResponse, 'id' | 'region'>) => {
+      const pdf = await apiBlob(`/api/reports/${report.id}/export`)
+      saveBlob(pdf, `trend-report-${report.region}-${report.id}.pdf`)
+    },
   })
 }

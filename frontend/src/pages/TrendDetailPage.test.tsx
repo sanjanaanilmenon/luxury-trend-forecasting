@@ -3,11 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { AppRoutes } from '../routes'
-import { mockFetch, renderWithProviders } from '../test/render'
+import { mockFetch, renderWithProviders, signIn, signInRoute } from '../test/render'
 // Load the lazy page (and Recharts) up front so the first test does not wait on the dynamic import.
 import './TrendDetailPage'
-
-const token = { accessToken: 'jwt-123', tokenType: 'Bearer', expiresInSeconds: 28800 }
 
 const trendsResponse = {
   region: 'GB',
@@ -56,16 +54,10 @@ const history = {
   scores: [],
 }
 
-async function signIn() {
-  await userEvent.type(screen.getByLabelText('Email'), 'me@example.com')
-  await userEvent.type(screen.getByLabelText('Password'), 'password123')
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-}
-
 describe('trend detail page', () => {
   it('opens from the dashboard and explains the score', async () => {
     const calls = mockFetch({
-      'POST /api/auth/login': { body: token },
+      ...signInRoute,
       'GET /api/trends': { body: trendsResponse },
       'GET /api/regions': { body: [{ code: 'GB', name: 'United Kingdom', preset: true, hasData: true }] },
       'GET /api/trends/7': { body: detail },
@@ -92,7 +84,7 @@ describe('trend detail page', () => {
 
   it('handles an unscored term and a missing trend', async () => {
     mockFetch({
-      'POST /api/auth/login': { body: token },
+      ...signInRoute,
       'GET /api/trends/8': { body: { ...detail, id: 8, label: 'linen', latestScore: null } },
       'GET /api/trends/8/history': { body: { ...history, interest: [] } },
       'GET /api/trends/999': { status: 404, body: { detail: 'Trend 999 not found' } },

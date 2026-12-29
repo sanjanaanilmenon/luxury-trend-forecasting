@@ -1,5 +1,5 @@
-// API types, hand-written to mirror the backend DTOs (AuthDtos, TrendDtos, ReportDtos, RegionService.Region,
-// PageResponse).
+// API types, hand-written to mirror the backend DTOs (AuthDtos, TrendDtos, ReportDtos, CompetitorDtos,
+// RegionService.Region, PageResponse).
 // TODO: run `npm run gen:api` with the backend up to produce src/api/schema.d.ts from springdoc's OpenAPI spec,
 // then re-export from there so the types cannot drift from the Java records.
 
@@ -39,6 +39,21 @@ export interface Region {
   hasData: boolean
 }
 
+export interface Country {
+  code: string
+  name: string
+}
+
+/** FETCHING: an on-demand pull is running. UNAVAILABLE: it cannot be pulled right now, for example no quota left. */
+export type RegionState = 'READY' | 'FETCHING' | 'UNAVAILABLE'
+
+export interface RegionStatus {
+  state: RegionState
+  message: string | null
+  /** Set when only the top terms are tracked in the region. */
+  termLimit: number | null
+}
+
 /** A dashboard row; score is null until the term has been scored in the region. */
 export interface TrendSummary {
   id: number
@@ -53,6 +68,8 @@ export interface TrendsResponse {
   dataLastUpdated: string | null
   source: string
   trends: PageResponse<TrendSummary>
+  /** Optional so the dashboard still works against a backend that does not send it. */
+  regionStatus?: RegionStatus | null
 }
 
 export interface ScoreView {
@@ -122,4 +139,29 @@ export interface ReportResponse {
   error: string | null
   createdAt: string
   completedAt: string | null
+}
+
+export interface CreateCompetitorRequest {
+  brandName: string
+  aliases: string[]
+}
+
+export interface Competitor {
+  id: number
+  brandName: string
+  aliases: string[]
+}
+
+/** One day of mentions; zScore is null until there is enough history to judge whether the day is unusual. */
+export interface ActivityPoint {
+  date: string
+  mentionCount: number
+  zScore: number | null
+  spike: boolean
+}
+
+export interface CompetitorActivity {
+  id: number
+  brandName: string
+  activity: ActivityPoint[]
 }
