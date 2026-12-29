@@ -1,0 +1,36 @@
+# Render Blueprint for the backend (docs/requirements.md section 15). See backend/README.md, "Deployment".
+# Values marked `sync: false` are asked for once in the Render dashboard and never stored in the repo.
+services:
+  - type: web
+    name: luxury-trend-backend
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: APP_JWT_SECRET
+        sync: false
+      - key: APP_INTERNAL_SECRET
+        sync: false
+      - key: APP_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: APP_TRENDS_PROVIDER
+        sync: false
+      - key: APP_TRENDS_FALLBACK_PROVIDER
+        sync: false
+      - key: APP_TRENDS_ANCHOR_TERM
+        sync: false
+      - key: SERPAPI_API_KEY
+        sync: false
+      - key: DATAFORSEO_LOGIN
+        sync: false
+      - key: DATAFORSEO_PASSWORD
+        sync: false
