@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface CompetitorRepository extends JpaRepository<Competitor, Long> {
 
@@ -15,6 +16,9 @@ public interface CompetitorRepository extends JpaRepository<Competitor, Long> {
 	Optional<Competitor> findByIdAndUserId(Long id, Long userId);
 
 	List<Competitor> findByIdInAndUserId(Collection<Long> ids, Long userId);
+
+	@Query("select c.brandName from Competitor c group by c.brandName order by count(c) desc, c.brandName")
+	List<String> findBrandNamesByPopularity();
 
 	boolean existsByUserIdAndBrandNameIgnoreCase(Long userId, String brandName);
 

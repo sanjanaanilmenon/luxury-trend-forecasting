@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Rolling-baseline z-score (pipeline step 7): each day's count compared with the mean and standard deviation of
- * the {@value #WINDOW_DAYS} days before it. To be called when daily mention counts are ingested.
+ * the {@value #WINDOW_DAYS} days before it. Called when daily mention counts are stored.
  */
 public final class SpikeDetector {
 
