@@ -1,6 +1,5 @@
 package com.luxuryforecast.trend.provider;
 
-import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -17,8 +16,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
@@ -32,7 +29,7 @@ import org.springframework.web.client.RestClientResponseException;
  * @see <a href="https://serpapi.com/google-trends-api">SerpApi Google Trends API</a>
  */
 @Component
-@ConditionalOnProperty(name = "app.trends.provider", havingValue = "serpapi")
+@ConditionalOnTrendsProvider("serpapi")
 class SerpApiTrendsProvider implements TrendsProvider {
 
 	private static final String NO_RESULTS = "returned any results";
@@ -45,7 +42,7 @@ class SerpApiTrendsProvider implements TrendsProvider {
 
 	@Autowired
 	SerpApiTrendsProvider(AppProperties props, JsonMapper jsonMapper) {
-		this(props.trends().serpapi(), jsonMapper, RestClient.builder().requestFactory(requestFactory()));
+		this(props.trends().serpapi(), jsonMapper, RestClient.builder().requestFactory(ProviderHttp.requestFactory(Duration.ofSeconds(60))));
 	}
 
 	SerpApiTrendsProvider(AppProperties.SerpApi settings, JsonMapper jsonMapper, RestClient.Builder http) {
@@ -55,13 +52,6 @@ class SerpApiTrendsProvider implements TrendsProvider {
 		this.settings = settings;
 		this.jsonMapper = jsonMapper;
 		this.http = http.baseUrl(settings.baseUrl()).build();
-	}
-
-	private static JdkClientHttpRequestFactory requestFactory() {
-		var factory = new JdkClientHttpRequestFactory(
-				HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
-		factory.setReadTimeout(Duration.ofSeconds(60));
-		return factory;
 	}
 
 	@Override

@@ -10,6 +10,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import com.luxuryforecast.trend.common.Regions;
+import com.luxuryforecast.trend.config.AppProperties;
+import com.luxuryforecast.trend.ingest.RegionSeriesStore.Outcome;
 import com.luxuryforecast.trend.provider.CsvPayload;
 import com.luxuryforecast.trend.provider.GoogleTrendsCsvParser;
 import com.luxuryforecast.trend.provider.GoogleTrendsCsvParser.ParsedCsv;
@@ -26,6 +28,9 @@ import org.springframework.stereotype.Service;
 /**
  * Manual weekly CSV import (requirements section 9.2): validate, store the raw file, rescale with the anchor,
  * replace the region's series and rescore.
+ * <p>
+ * While the region holds data from another provider or window, files are only collected: they take over together once
+ * they cover every term the region has, because the two scales must not be mixed (see {@link RegionSeriesStore}).
  */
 @Service
 public class CsvImportService {
@@ -39,20 +44,27 @@ public class CsvImportService {
 
 	private final TrendRepository trends;
 
-	private final TrendSeriesWriter writer;
+	private final RegionSeriesStore store;
+
+	private final CsvSeriesAssembler files;
 
 	private final TrendScoringService scoring;
 
 	private final JsonMapper jsonMapper;
 
+	private final AppProperties props;
+
 	CsvImportService(GoogleTrendsCsvParser parser, ProviderResponseCache responseCache, TrendRepository trends,
-			TrendSeriesWriter writer, TrendScoringService scoring, JsonMapper jsonMapper) {
+			RegionSeriesStore store, CsvSeriesAssembler files, TrendScoringService scoring, JsonMapper jsonMapper,
+			AppProperties props) {
 		this.parser = parser;
 		this.responseCache = responseCache;
 		this.trends = trends;
-		this.writer = writer;
+		this.store = store;
+		this.files = files;
 		this.scoring = scoring;
 		this.jsonMapper = jsonMapper;
+		this.props = props;
 	}
 
 	/**
@@ -67,8 +79,12 @@ public class CsvImportService {
 		Map<String, Trend> byLabel = this.trends.findAll()
 			.stream()
 			.collect(Collectors.toMap(t -> t.getLabel().toLowerCase(Locale.ROOT), Function.identity()));
-		Map<String, List<WeeklyPoint>> rescaled = AnchorRescaler.rescale(parsed.series(), anchorTerm);
-		List<String> unknown = rescaled.keySet()
+		CsvPayload file = new CsvPayload(fileName, code, anchorTerm, startDate, endDate, csv);
+		RegionSeries imported = this.files.read(file);
+		if (imported.series().isEmpty()) {
+			throw new IllegalArgumentException("The file has no terms besides the anchor");
+		}
+		List<String> unknown = imported.series().keySet()
 			.stream()
 			.filter(t -> !byLabel.containsKey(t.toLowerCase(Locale.ROOT)))
 			.toList();
@@ -77,14 +93,17 @@ public class CsvImportService {
 		}
 
 		TrendsQuery query = new TrendsQuery(parsed.terms(), code, startDate, endDate);
-		String payload = this.jsonMapper
-			.writeValueAsString(new CsvPayload(fileName, code, anchorTerm, startDate, endDate, csv));
-		this.responseCache.store(CsvPayload.PROVIDER, query.requestKey(), code, payload);
-		this.writer.replace(code, rescaled, byLabel);
-		this.scoring.scoreRegion(code);
+		this.responseCache.store(CsvPayload.PROVIDER, query.requestKey(), code, this.jsonMapper.writeValueAsString(file),
+				this.props.trends().csvRetention());
+		Outcome outcome = this.store.publish(code, this.files.matching(code, imported, byLabel.keySet()), byLabel);
+		if (outcome.stored()) {
+			this.scoring.scoreRegion(code);
+		}
 
-		int weeks = parsed.series().values().iterator().next().size();
-		return new ImportResult(code, new ArrayList<>(rescaled.keySet()), weeks, Instant.now());
+		int weeks = imported.series().values().iterator().next().size();
+		String message = outcome.stored() ? null : "The file is kept but not shown yet: " + outcome.reason();
+		return new ImportResult(code, new ArrayList<>(imported.series().keySet()), weeks, Instant.now(),
+				outcome.stored(), message);
 	}
 
 	private static void validate(ParsedCsv parsed, String region, String anchorTerm, LocalDate startDate,
@@ -115,7 +134,12 @@ public class CsvImportService {
 		}
 	}
 
-	public record ImportResult(String region, List<String> termsImported, int weeks, Instant importedAt) {
+	/**
+	 * @param applied false when the file was stored but the region still shows its previous data
+	 * @param message why the file was not applied; null when it was
+	 */
+	public record ImportResult(String region, List<String> termsImported, int weeks, Instant importedAt,
+			boolean applied, String message) {
 	}
 
 }

@@ -1,6 +1,8 @@
 package com.luxuryforecast.trend.provider;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import com.luxuryforecast.trend.config.AppProperties;
@@ -43,10 +45,31 @@ public class ProviderResponseCache {
 		return result;
 	}
 
+	/** True when the provider's quota has room for this many more requests; free providers always have room. */
+	public boolean hasRoom(TrendsProvider provider, int requests, boolean onDemand) {
+		return provider.requestLimits()
+			.map(limits -> this.quota.hasRoom(provider.name(), limits, onDemand, requests))
+			.orElse(true);
+	}
+
 	public void store(String provider, String requestKey, String region, String payloadJson) {
+		store(provider, requestKey, region, payloadJson, this.props.trends().responseCacheTtl());
+	}
+
+	/** @param lifetime how long the row is kept, for payloads that outlive the normal cache lifetime */
+	public void store(String provider, String requestKey, String region, String payloadJson, Duration lifetime) {
 		Instant now = Instant.now();
 		this.repository.save(new ProviderResponse(provider, requestKey, region, payloadJson, now,
-				now.plus(this.props.trends().responseCacheTtl())));
+				now.plus(lifetime)));
+	}
+
+	/** Stored responses of a provider for a region that have not expired, oldest first. */
+	public List<String> stored(String provider, String region) {
+		return this.repository
+			.findByProviderAndRegionAndExpiresAtAfterOrderByFetchedAtAscIdAsc(provider, region, Instant.now())
+			.stream()
+			.map(ProviderResponse::getPayload)
+			.toList();
 	}
 
 	/** Free database tiers cap storage, so expired responses are removed. */

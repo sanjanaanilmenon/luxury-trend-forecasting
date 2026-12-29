@@ -4,7 +4,6 @@ import java.time.LocalDate;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface TrendInterestRepository extends JpaRepository<TrendInterest, Long> {
@@ -14,13 +13,11 @@ public interface TrendInterestRepository extends JpaRepository<TrendInterest, Lo
 	List<TrendInterest> findByTrendIdAndRegionAndWeekStartGreaterThanEqualOrderByWeekStartAsc(Long trendId,
 			String region, LocalDate from);
 
-	boolean existsByRegion(String region);
-
 	@Query("select distinct i.region from TrendInterest i")
 	List<String> findDistinctRegions();
 
-	@Modifying
-	@Query("delete from TrendInterest i where i.trend.id = :trendId and i.region = :region")
-	int deleteSeries(Long trendId, String region);
+	/** Every term's series in the region, oldest week first. */
+	@Query("select i from TrendInterest i join fetch i.trend t where i.region = :region order by t.label, i.weekStart")
+	List<TrendInterest> findSeriesForRegion(String region);
 
 }

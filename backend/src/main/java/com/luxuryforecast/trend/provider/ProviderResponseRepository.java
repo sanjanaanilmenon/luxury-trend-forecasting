@@ -1,6 +1,7 @@
 package com.luxuryforecast.trend.provider;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,6 +13,9 @@ public interface ProviderResponseRepository extends JpaRepository<ProviderRespon
 
 	Optional<ProviderResponse> findFirstByProviderAndRequestKeyAndExpiresAtAfterOrderByFetchedAtDesc(String provider,
 			String requestKey, Instant now);
+
+	List<ProviderResponse> findByProviderAndRegionAndExpiresAtAfterOrderByFetchedAtAscIdAsc(String provider,
+			String region, Instant now);
 
 	@Transactional
 	@Modifying

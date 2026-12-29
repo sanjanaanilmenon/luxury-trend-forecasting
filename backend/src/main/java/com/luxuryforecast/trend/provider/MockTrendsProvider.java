@@ -9,7 +9,6 @@ import java.util.Random;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,7 +16,7 @@ import org.springframework.stereotype.Component;
  * like a web-based provider: values are scaled 0-100 within each request, so an anchor term is needed.
  */
 @Component
-@ConditionalOnProperty(name = "app.trends.provider", havingValue = "mock")
+@ConditionalOnTrendsProvider("mock")
 class MockTrendsProvider implements TrendsProvider {
 
 	private final JsonMapper jsonMapper;
