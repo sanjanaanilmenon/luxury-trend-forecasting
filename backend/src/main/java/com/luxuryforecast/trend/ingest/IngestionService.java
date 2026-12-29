@@ -1,31 +1,34 @@
 package com.luxuryforecast.trend.ingest;
 
 import java.time.DayOfWeek;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.luxuryforecast.trend.config.AppProperties;
+import com.luxuryforecast.trend.ingest.RegionSeriesStore.Outcome;
 import com.luxuryforecast.trend.provider.ProviderResponseCache;
 import com.luxuryforecast.trend.provider.ProviderUnavailableException;
 import com.luxuryforecast.trend.provider.TrendsProvider;
+import com.luxuryforecast.trend.provider.TrendsProviders;
 import com.luxuryforecast.trend.provider.TrendsQuery;
 import com.luxuryforecast.trend.provider.TrendsResult;
 import com.luxuryforecast.trend.provider.WeeklyPoint;
 import com.luxuryforecast.trend.scoring.TrendScoringService;
 import com.luxuryforecast.trend.trends.Trend;
 import com.luxuryforecast.trend.trends.TrendDtos.TrendSummary;
-import com.luxuryforecast.trend.trends.TrendInterestRepository;
 import com.luxuryforecast.trend.trends.TrendRepository;
 import com.luxuryforecast.trend.trends.TrendStatus;
 import org.slf4j.Logger;
@@ -39,6 +42,10 @@ import org.springframework.stereotype.Service;
  * Pipeline steps 2-4 and 8 (requirements section 8.2): fetch weekly interest per region in batches, rescale with the
  * anchor term when the provider needs it, replace the stored series and rescore.
  * <p>
+ * When the primary provider cannot serve a whole region, the fallback is tried for the whole region, because terms
+ * from two providers are not on one scale. A CSV fallback cannot fetch: it reuses the newest imported files, and only
+ * when they are newer than what is stored. If nothing better is found the stored data stays as it is.
+ * <p>
  * Secondary sources (RSS, YouTube, Reddit, Wikimedia), article linking and competitor spikes are later steps.
  */
 @Service
@@ -46,120 +53,185 @@ public class IngestionService {
 
 	private static final Logger log = LoggerFactory.getLogger(IngestionService.class);
 
-	/** Every page view of a region without data asks for a pull, so a failed one must not repeat at once. */
-	private static final Duration ON_DEMAND_RETRY_DELAY = Duration.ofHours(1);
-
-	private final TrendsProvider provider;
+	private final TrendsProviders providers;
 
 	private final ProviderResponseCache responseCache;
 
 	private final TrendRepository trends;
 
-	private final TrendInterestRepository interest;
+	private final RegionSeriesStore store;
 
-	private final TrendSeriesWriter writer;
+	private final CsvSeriesAssembler csvFiles;
 
 	private final TrendScoringService scoring;
 
+	private final DataPruner pruner;
+
 	private final AppProperties props;
 
-	private final Set<String> inFlight = ConcurrentHashMap.newKeySet();
+	private final AtomicBoolean scheduledRun = new AtomicBoolean();
 
-	private final Map<String, Instant> onDemandRetryAt = new ConcurrentHashMap<>();
+	private final Set<String> scheduledRegions = ConcurrentHashMap.newKeySet();
 
-	IngestionService(TrendsProvider provider, ProviderResponseCache responseCache, TrendRepository trends,
-			TrendInterestRepository interest, TrendSeriesWriter writer, TrendScoringService scoring,
+	IngestionService(TrendsProviders providers, ProviderResponseCache responseCache, TrendRepository trends,
+			RegionSeriesStore store, CsvSeriesAssembler csvFiles, TrendScoringService scoring, DataPruner pruner,
 			AppProperties props) {
-		this.provider = provider;
+		this.providers = providers;
 		this.responseCache = responseCache;
 		this.trends = trends;
-		this.interest = interest;
-		this.writer = writer;
+		this.store = store;
+		this.csvFiles = csvFiles;
 		this.scoring = scoring;
+		this.pruner = pruner;
 		this.props = props;
 	}
 
 	/** Weekly run for the preset regions, triggered by {@code POST /internal/ingest}. */
 	@Async
 	public void runScheduledAsync() {
-		int pruned = this.responseCache.pruneExpired();
-		log.info("Ingestion started with provider '{}' (pruned {} expired responses)", this.provider.name(), pruned);
-		for (String region : this.props.trends().presetRegions()) {
-			try {
-				ingestRegion(region, false);
-			}
-			catch (RuntimeException ex) {
-				log.error("Ingestion failed for {}", region, ex);
-			}
-		}
-	}
-
-	/**
-	 * First request for a non-preset region: pulls its top terms once if the provider can fetch automatically.
-	 * After a failure the region is not tried again for an hour.
-	 */
-	@Async
-	public void ingestOnDemandAsync(String region) {
-		if (!this.provider.supportsAutomatedFetch()
-				|| Instant.now().isBefore(this.onDemandRetryAt.getOrDefault(region, Instant.MIN))
-				|| !this.inFlight.add(region)) {
+		// A repeated trigger must not spend the quota twice.
+		if (!this.scheduledRun.compareAndSet(false, true)) {
+			log.info("Ingestion is already running");
 			return;
 		}
 		try {
-			if (!this.interest.existsByRegion(region)) {
-				this.onDemandRetryAt.put(region, Instant.now().plus(ON_DEMAND_RETRY_DELAY));
-				ingestRegion(region, true);
+			this.scheduledRegions.addAll(this.props.trends().presetRegions());
+			log.info("Ingestion started with provider '{}'", this.providers.primary().name());
+			prune();
+			for (String region : this.props.trends().presetRegions()) {
+				try {
+					ingestRegion(region, false);
+				}
+				catch (RuntimeException ex) {
+					log.error("Ingestion failed for {}", region, ex);
+				}
+				this.scheduledRegions.remove(region);
 			}
 		}
-		catch (RuntimeException ex) {
-			log.error("On-demand ingestion failed for {}", region, ex);
-		}
 		finally {
-			this.inFlight.remove(region);
+			this.scheduledRegions.clear();
+			this.scheduledRun.set(false);
 		}
 	}
 
-	void ingestRegion(String region, boolean onDemand) {
-		if (this.provider.supportsAutomatedFetch()) {
-			fetchRegion(region, onDemand);
+	private void prune() {
+		try {
+			this.pruner.prune();
 		}
-		this.scoring.scoreRegion(region);
+		catch (RuntimeException ex) {
+			log.error("Pruning failed", ex);
+		}
+	}
+
+	/** True while the weekly run still has to fetch this region. */
+	public boolean isScheduled(String region) {
+		return this.scheduledRegions.contains(region);
+	}
+
+	/** Whether a non-preset region could be fetched now. A pull that would run out of quota halfway is not started. */
+	public OnDemandCapacity onDemandCapacity() {
+		List<TrendsProvider> automated = Stream
+			.concat(Stream.of(this.providers.primary()), this.providers.fallback().stream())
+			.filter(TrendsProvider::supportsAutomatedFetch)
+			.toList();
+		if (automated.isEmpty()) {
+			return OnDemandCapacity.NOT_SUPPORTED;
+		}
+		int terms = topLabels().size();
+		boolean room = automated.stream()
+			.anyMatch(p -> this.responseCache.hasRoom(p, Math.ceilDiv(terms, batchSize(p)), true));
+		return room ? OnDemandCapacity.AVAILABLE : OnDemandCapacity.QUOTA_USED_UP;
 	}
 
 	/**
-	 * One failed batch does not lose the others; the terms in it keep their previous series. Fails only when nothing
-	 * could be stored.
+	 * Fetches, stores and scores one region.
+	 * @param onDemand true for a user-triggered pull: only the top terms, and a lower quota limit
+	 * @return false when no provider had data that could be stored
+	 * @throws RuntimeException the primary's failure, when nothing was stored because of it
 	 */
-	private void fetchRegion(String region, boolean onDemand) {
+	public boolean ingestRegion(String region, boolean onDemand) {
+		// Without automated fetching the data arrives by import, so there is only something to rescore.
+		if (this.providers.primary().supportsAutomatedFetch() && !fetchRegion(region, onDemand)) {
+			return false;
+		}
+		this.scoring.scoreRegion(region);
+		return true;
+	}
+
+	private boolean fetchRegion(String region, boolean onDemand) {
 		List<Trend> active = this.trends.findByStatus(TrendStatus.ACTIVE);
 		Map<String, Trend> byLabel = active.stream()
 			.collect(Collectors.toMap(t -> t.getLabel().toLowerCase(Locale.ROOT), Function.identity()));
-		boolean anchor = this.provider.requiresAnchor();
-		String anchorTerm = this.props.trends().anchorTerm();
-		int batchSize = this.provider.maxTermsPerRequest() - (anchor ? 1 : 0);
+		List<String> labels = onDemand ? topLabels() : active.stream().map(Trend::getLabel).toList();
 
+		Fetched primary = fetch(this.providers.primary(), region, labels, onDemand);
+		if (primary.failure() != null) {
+			Optional<RegionSeries> fallback = fallbackSeries(region, labels, byLabel.keySet(), onDemand)
+				.filter(f -> f.complete() || f.series().size() > primary.data().series().size());
+			if (fallback.isPresent() && publish(region, fallback.get(), byLabel)) {
+				return true;
+			}
+		}
+		// After a failed batch the terms in it keep their previous series.
+		if (publish(region, primary.data(), byLabel)) {
+			return true;
+		}
+		if (primary.failure() != null) {
+			throw primary.failure();
+		}
+		return false;
+	}
+
+	private boolean publish(String region, RegionSeries data, Map<String, Trend> byLabel) {
+		Outcome outcome = this.store.publish(region, data, byLabel);
+		if (outcome.stored()) {
+			log.info("Stored {} terms for {} from '{}' ({} to {})", data.series().size(), region, data.provider(),
+					data.from(), data.to());
+		}
+		else {
+			log.warn("Did not store '{}' data for {}: {}", data.provider(), region, outcome.reason());
+		}
+		return outcome.stored();
+	}
+
+	private Optional<RegionSeries> fallbackSeries(String region, List<String> labels, Set<String> tracked,
+			boolean onDemand) {
+		TrendsProvider fallback = this.providers.fallback().orElse(null);
+		if (fallback == null) {
+			return Optional.empty();
+		}
+		log.info("Trying the fallback provider '{}' for {}", fallback.name(), region);
+		if (fallback.supportsAutomatedFetch()) {
+			return Optional.of(fetch(fallback, region, labels, onDemand).data());
+		}
+		// Files from the week that is already stored add nothing, and older ones would be a step back.
+		return this.csvFiles.newest(region, tracked)
+			.filter(files -> this.store.lastWeek(region).map(files.to()::isAfter).orElse(true));
+	}
+
+	/** Fetches the terms in batches. One failed batch does not lose the others. */
+	private Fetched fetch(TrendsProvider provider, String region, List<String> labels, boolean onDemand) {
+		String anchorTerm = provider.requiresAnchor() ? this.props.trends().anchorTerm() : null;
+		int batchSize = batchSize(provider);
 		LocalDate to = lastCompleteWeekStart();
 		LocalDate from = to.minusWeeks(this.props.trends().historyWeeks() - 1L);
 
-		List<String> labels = onDemand ? topLabels() : active.stream().map(Trend::getLabel).toList();
-		int stored = 0;
+		Map<String, List<WeeklyPoint>> series = new LinkedHashMap<>();
 		RuntimeException failure = null;
 		for (int i = 0; i < labels.size(); i += batchSize) {
 			List<String> terms = new ArrayList<>(labels.subList(i, Math.min(i + batchSize, labels.size())));
-			if (anchor) {
+			if (anchorTerm != null) {
 				terms.add(anchorTerm);
 			}
 			try {
-				TrendsResult result = this.responseCache.fetch(this.provider, new TrendsQuery(terms, region, from, to),
+				TrendsResult result = this.responseCache.fetch(provider, new TrendsQuery(terms, region, from, to),
 						onDemand);
 				if (result.series().isEmpty()) {
 					log.warn("No search interest for {} in {}", terms, region);
 					continue;
 				}
-				Map<String, List<WeeklyPoint>> series = anchor ? AnchorRescaler.rescale(result.series(), anchorTerm)
-						: result.series();
-				this.writer.replace(region, series, byLabel);
-				stored += series.size();
+				series.putAll((anchorTerm != null) ? AnchorRescaler.rescale(result.series(), anchorTerm)
+						: result.series());
 			}
 			catch (ProviderUnavailableException ex) {
 				log.warn("Stopped fetching {}: {}", region, ex.getMessage());
@@ -171,10 +243,12 @@ public class IngestionService {
 				failure = ex;
 			}
 		}
-		if (stored == 0 && failure != null) {
-			throw failure;
-		}
-		log.info("Fetched {} of {} terms for {} ({} to {})", stored, labels.size(), region, from, to);
+		log.info("Fetched {} of {} terms for {} from '{}'", series.size(), labels.size(), region, provider.name());
+		return new Fetched(new RegionSeries(provider.name(), anchorTerm, from, to, series, failure == null), failure);
+	}
+
+	private static int batchSize(TrendsProvider provider) {
+		return provider.maxTermsPerRequest() - (provider.requiresAnchor() ? 1 : 0);
 	}
 
 	private List<String> topLabels() {
@@ -188,6 +262,16 @@ public class IngestionService {
 	/** Google Trends weeks start on Sunday; the current week is incomplete, so stop at the previous one. */
 	static LocalDate lastCompleteWeekStart() {
 		return LocalDate.now(ZoneOffset.UTC).with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).minusWeeks(1);
+	}
+
+	public enum OnDemandCapacity {
+
+		AVAILABLE, QUOTA_USED_UP, NOT_SUPPORTED
+
+	}
+
+	/** @param failure the last failure, or null when every batch was answered */
+	private record Fetched(RegionSeries data, RuntimeException failure) {
 	}
 
 }

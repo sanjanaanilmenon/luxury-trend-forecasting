@@ -1,21 +1,12 @@
 package com.luxuryforecast.trend.ingest;
 
-import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.IntPredicate;
 
 import com.luxuryforecast.trend.TestcontainersConfiguration;
+import com.luxuryforecast.trend.ingest.CsvImportService.ImportResult;
 import com.luxuryforecast.trend.provider.ProviderUnavailableException;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,11 +18,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.util.UriComponentsBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-import static org.awaitility.Awaitility.await;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 /** Ingestion through the SerpApi provider against a local stub, with the quota kept in Postgres. */
 @Import(TestcontainersConfiguration.class)
@@ -41,33 +31,40 @@ import static org.awaitility.Awaitility.await;
 @ActiveProfiles("test")
 class SerpApiIngestionTests {
 
-	private static final AtomicInteger calls = new AtomicInteger();
+	private static final List<String> LABELS = List.of("sage green", "burgundy", "leather", "linen", "wide-leg",
+			"oversized blazer", "ballet flats", "shoulder bags", "quiet luxury", "coquette");
 
-	private static volatile IntPredicate failCall = call -> false;
+	private static final SerpApiStub stub = new SerpApiStub();
 
-	private static final HttpServer stub = startStub();
+	private final AtomicInteger calls = stub.calls;
 
 	@Autowired
 	private IngestionService ingestion;
+
+	@Autowired
+	private CsvImportService csvImport;
+
+	@Autowired
+	private DataPruner pruner;
 
 	@Autowired
 	private JdbcTemplate jdbc;
 
 	@DynamicPropertySource
 	static void stubUrl(DynamicPropertyRegistry registry) {
-		registry.add("app.trends.serpapi.base-url", () -> "http://127.0.0.1:" + stub.getAddress().getPort());
+		registry.add("app.trends.serpapi.base-url", stub::url);
 	}
 
 	@AfterAll
 	static void stopStub() {
-		stub.stop(0);
+		stub.stop();
 	}
 
 	@BeforeEach
 	void reset() {
-		calls.set(0);
-		failCall = call -> false;
-		for (String table : List.of("provider_usage", "provider_responses", "trend_interest", "trend_scores")) {
+		stub.reset();
+		for (String table : List.of("provider_usage", "provider_responses", "trend_interest", "trend_scores",
+				"region_data")) {
 			this.jdbc.update("delete from " + table);
 		}
 	}
@@ -76,21 +73,21 @@ class SerpApiIngestionTests {
 	void storesAndScoresEveryTermThenUsesTheCache() {
 		this.ingestion.ingestRegion("US", false);
 
-		assertThat(calls).hasValue(3);
+		assertThat(this.calls).hasValue(3);
 		assertThat(usage()).isEqualTo(3);
 		assertThat(termsStored("US")).isEqualTo(10);
 		assertThat(count("select count(*) from trend_interest where region = 'US'")).isEqualTo(10 * 52);
 		assertThat(count("select count(*) from trend_scores where region = 'US'")).isEqualTo(10);
 
 		this.ingestion.ingestRegion("US", false);
-		assertThat(calls).hasValue(3);
+		assertThat(this.calls).hasValue(3);
 	}
 
 	@Test
 	void oneFailedBatchKeepsTheOthers() {
-		failCall = call -> call == 2;
+		stub.failCall = call -> call == 2;
 		this.ingestion.ingestRegion("US", false);
-		assertThat(calls).hasValue(3);
+		assertThat(this.calls).hasValue(3);
 		assertThat(termsStored("US")).isEqualTo(6);
 	}
 
@@ -99,28 +96,155 @@ class SerpApiIngestionTests {
 		this.ingestion.ingestRegion("DE", true);
 		assertThat(termsStored("DE")).isEqualTo(6);
 		this.ingestion.ingestRegion("ES", true);
-		assertThat(calls).hasValue(4);
+		assertThat(this.calls).hasValue(4);
 
 		// One on-demand request is left, then the cap applies; the weekly run can still use the rest.
 		this.ingestion.ingestRegion("JP", true);
 		assertThat(termsStored("JP")).isEqualTo(4);
 		assertThatExceptionOfType(ProviderUnavailableException.class)
 			.isThrownBy(() -> this.ingestion.ingestRegion("BR", true));
-		assertThat(calls).hasValue(5);
+		assertThat(this.calls).hasValue(5);
 		this.ingestion.ingestRegion("US", false);
-		assertThat(calls).hasValue(8);
+		assertThat(this.calls).hasValue(8);
 		assertThatExceptionOfType(ProviderUnavailableException.class)
 			.isThrownBy(() -> this.ingestion.ingestRegion("FR", false));
 		assertThat(usage()).isEqualTo(8);
 	}
 
 	@Test
-	void failedOnDemandRegionIsNotRetriedOnEveryRequest() {
-		failCall = call -> true;
-		this.ingestion.ingestOnDemandAsync("KR");
-		await().atMost(Duration.ofSeconds(10)).untilAtomic(calls, org.hamcrest.Matchers.equalTo(2));
-		this.ingestion.ingestOnDemandAsync("KR");
-		await().during(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(calls).hasValue(2));
+	void usesNewerImportedFilesWhenTheQuotaIsUsedUp() {
+		serpApiDataEndingWeeksAgo("US", 3);
+		useUpQuota();
+		// Another provider's scale: one file out of three is not enough to take over.
+		ImportResult first = importCsv("US", 1, LABELS.subList(0, 4));
+		assertThat(first.applied()).isFalse();
+		assertThat(first.message()).contains("another scale");
+		assertThat(count("select count(*) from trend_interest where interest <> 100")).isZero();
+
+		importCsv("US", 1, LABELS.subList(4, 8));
+		// The last file completes the set, which replaces the region as a whole.
+		assertThat(importCsv("US", 1, LABELS.subList(8, 10)).applied()).isTrue();
+		assertThat(origin("US")).isEqualTo("csv");
+		assertThat(termsStored("US")).isEqualTo(10);
+		assertThat(count("select count(*) from trend_interest where interest <> 50")).isZero();
+
+		// Nothing newer to fall back to, so the good data stays.
+		assertThatExceptionOfType(ProviderUnavailableException.class)
+			.isThrownBy(() -> this.ingestion.ingestRegion("US", false));
+		assertThat(origin("US")).isEqualTo("csv");
+		assertThat(termsStored("US")).isEqualTo(10);
+	}
+
+	@Test
+	void fallbackReusesStoredFilesWhenTheRegionHasNoData() {
+		importCsv("US", 1, LABELS.subList(0, 4));
+		importCsv("US", 1, LABELS.subList(4, 8));
+		this.jdbc.update("delete from trend_interest");
+		this.jdbc.update("delete from region_data");
+		stub.failCall = call -> call > 1;
+
+		assertThat(this.ingestion.ingestRegion("US", false)).isTrue();
+
+		// Eight imported terms beat the four the primary managed, and the two are not mixed.
+		assertThat(origin("US")).isEqualTo("csv");
+		assertThat(termsStored("US")).isEqualTo(8);
+		assertThat(count("select count(*) from trend_interest where interest <> 50")).isZero();
+	}
+
+	@Test
+	void olderImportNeverReplacesNewerData() {
+		this.ingestion.ingestRegion("US", false);
+		for (int i = 0; i < 10; i += 4) {
+			ImportResult result = importCsv("US", 2, LABELS.subList(i, Math.min(i + 4, 10)));
+			assertThat(result.applied()).isFalse();
+			assertThat(result.message()).contains("already has data until");
+		}
+		assertThat(origin("US")).isEqualTo("serpapi");
+	}
+
+	@Test
+	void partialPrimaryDataDoesNotMixWithImportedData() {
+		for (int i = 0; i < 10; i += 4) {
+			importCsv("US", 2, LABELS.subList(i, Math.min(i + 4, 10)));
+		}
+		stub.failCall = call -> call == 2;
+		assertThatIllegalStateException().isThrownBy(() -> this.ingestion.ingestRegion("US", false));
+		assertThat(origin("US")).isEqualTo("csv");
+		assertThat(count("select count(*) from trend_interest where interest <> 50")).isZero();
+
+		// The next run only needs the failed batch and then takes over completely.
+		stub.reset();
+		this.ingestion.ingestRegion("US", false);
+		assertThat(this.calls).hasValue(1);
+		assertThat(origin("US")).isEqualTo("serpapi");
+		assertThat(count("select count(*) from trend_interest where interest <> 100")).isZero();
+	}
+
+	@Test
+	void replacesFarOutdatedDataEvenWhenTermsAreLost() {
+		importCsv("US", 10, LABELS.subList(0, 4));
+		importCsv("US", 10, LABELS.subList(4, 8));
+		stub.failCall = call -> call == 2;
+
+		this.ingestion.ingestRegion("US", false);
+
+		assertThat(origin("US")).isEqualTo("serpapi");
+		assertThat(termsStored("US")).isEqualTo(6);
+		// Terms that lost their series are no longer ranked by their old score.
+		assertThat(count("select count(distinct trend_id) from trend_scores where region = 'US'")).isEqualTo(6);
+	}
+
+	@Test
+	void prunesOldRowsButKeepsTheNewestScore() {
+		this.ingestion.ingestRegion("US", false);
+		this.jdbc.update("""
+				insert into trend_scores (trend_id, region, scored_at, score, components)
+				select id, r, now() - interval '500 days', 1, '{}' from trends, (values ('US'), ('SE')) as regions(r)
+				""");
+		this.jdbc.update("""
+				insert into trend_interest (trend_id, week_start, region, interest)
+				select id, current_date - 7 * 261, 'SE', 1 from trends
+				""");
+		this.jdbc.update("""
+				insert into region_data values ('SE', 'csv', 'fashion', current_date - 2000, current_date - 1827, now())
+				""");
+		this.jdbc.update("update provider_responses set expires_at = now() - interval '1 day' where id = "
+				+ "(select min(id) from provider_responses)");
+
+		var pruned = this.pruner.prune();
+
+		assertThat(pruned).isEqualTo(new DataPruner.Pruned(1, 10, 10));
+		assertThat(count("select count(*) from trend_scores where region = 'SE'")).isEqualTo(10);
+		assertThat(count("select count(*) from region_data where region = 'SE'")).isZero();
+		assertThat(count("select count(*) from trend_interest where region = 'US'")).isEqualTo(10 * 52);
+	}
+
+	/** Every CSV value is half the anchor's, so imported series are 50 and SerpApi's 100 everywhere. */
+	private ImportResult importCsv(String region, int endWeeksAgo, List<String> terms) {
+		LocalDate end = IngestionService.lastCompleteWeekStart().minusWeeks(endWeeksAgo - 1L);
+		LocalDate start = end.minusWeeks(51);
+		StringBuilder csv = new StringBuilder("Week," + String.join(",", terms) + ",fashion\n");
+		for (LocalDate week = start; !week.isAfter(end); week = week.plusWeeks(1)) {
+			csv.append(week).append(",30".repeat(terms.size())).append(",60\n");
+		}
+		return this.csvImport.importCsv("test.csv", csv.toString(), region, "fashion", start, end, null);
+	}
+
+	private void serpApiDataEndingWeeksAgo(String region, int weeks) {
+		this.ingestion.ingestRegion(region, false);
+		this.jdbc.update("delete from provider_responses");
+		this.jdbc.update("update trend_interest set week_start = week_start - 7 * 100");
+		this.jdbc.update("update trend_interest set week_start = week_start + 7 * ?", 100 - weeks);
+		this.jdbc.update("update region_data set window_start = window_start - 7 * ?, window_end = window_end - 7 * ?",
+				weeks, weeks);
+	}
+
+	private void useUpQuota() {
+		this.jdbc.update("update provider_usage set request_count = 8");
+	}
+
+	private String origin(String region) {
+		return this.jdbc.queryForObject("select provider from region_data where region = ?", String.class, region);
 	}
 
 	private int usage() {
@@ -133,41 +257,6 @@ class SerpApiIngestionTests {
 
 	private int count(String sql) {
 		return this.jdbc.queryForObject(sql, Integer.class);
-	}
-
-	private static HttpServer startStub() {
-		try {
-			HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
-			server.createContext("/search.json", SerpApiIngestionTests::respond);
-			server.start();
-			return server;
-		}
-		catch (IOException ex) {
-			throw new IllegalStateException(ex);
-		}
-	}
-
-	private static void respond(HttpExchange exchange) throws IOException {
-		boolean fail = failCall.test(calls.incrementAndGet());
-		var params = UriComponentsBuilder.fromUriString("?" + exchange.getRequestURI().getQuery()).build().getQueryParams();
-		String[] terms = params.getFirst("q").split(",");
-		String[] dates = params.getFirst("date").split(" ");
-		List<String> entries = new ArrayList<>();
-		for (LocalDate week = LocalDate.parse(dates[0]); !week.isAfter(LocalDate.parse(dates[1])); week = week.plusWeeks(1)) {
-			List<String> values = new ArrayList<>();
-			for (String term : terms) {
-				values.add("{\"query\":\"" + term + "\",\"value\":\"40\",\"extracted_value\":40}");
-			}
-			entries.add("{\"timestamp\":\"" + week.atStartOfDay().toEpochSecond(ZoneOffset.UTC) + "\",\"values\":["
-					+ String.join(",", values) + "]}");
-		}
-		byte[] body = ("{\"interest_over_time\":{\"timeline_data\":[" + String.join(",", entries) + "]}}")
-			.getBytes(StandardCharsets.UTF_8);
-		exchange.getResponseHeaders().add("Content-Type", "application/json");
-		exchange.sendResponseHeaders(fail ? 500 : 200, body.length);
-		try (exchange) {
-			exchange.getResponseBody().write(body);
-		}
 	}
 
 }

@@ -11,7 +11,7 @@ spring:
     virtual:
       enabled: true        # @Async ingestion/report jobs run on virtual threads
   cache:
-    cache-names: topTrends,regions
+    cache-names: topTrends,regions,regionData
     caffeine:
       spec: maximumSize=1000,expireAfterWrite=1h
   servlet:
@@ -20,6 +20,9 @@ spring:
   mvc:
     problemdetails:
       enabled: true        # one error format (RFC 9457) for every endpoint
+
+server:
+  port: ${PORT:8080}           # container hosts such as Render choose the port
 
 management:
   endpoints:
@@ -36,16 +39,29 @@ app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   trends:
-    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv | serpapi (dataforseo to come)
+    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv | serpapi | dataforseo
+    fallback-provider: ${APP_TRENDS_FALLBACK_PROVIDER:csv}  # used when the primary fails or runs out of quota; none = off
     anchor-term: ${APP_TRENDS_ANCHOR_TERM:fashion}
     default-region: US
     preset-regions: US,FR,GB,IT,IN
     history-weeks: 52
     response-cache-ttl: 7d
+    csv-retention: 90d                    # imported CSV files stay usable as the fallback this long
     on-demand-term-limit: 20
+    on-demand-refresh: 7d
+    retention:                            # older rows are deleted by the weekly run
+      scores: 400d
+      interest-weeks: 260
     serpapi:
       api-key: ${SERPAPI_API_KEY:}        # required when provider is serpapi; startup fails without it
       base-url: https://serpapi.com
       monthly-limit: 250                  # free plan
       on-demand-monthly-limit: 180        # on-demand pulls stop here; the rest is kept for the weekly run
       hourly-limit: 50
+    dataforseo:
+      login: ${DATAFORSEO_LOGIN:}         # login and password are required when dataforseo is selected
+      password: ${DATAFORSEO_PASSWORD:}
+      base-url: https://api.dataforseo.com
+      monthly-limit: 800                  # billed per request, so this caps spending
+      on-demand-monthly-limit: 700
+      hourly-limit: 500

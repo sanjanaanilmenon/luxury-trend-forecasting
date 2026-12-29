@@ -4,8 +4,8 @@ import java.util.Optional;
 
 /**
  * Source of weekly Google Trends search interest (requirements section 9.1). The active implementation is chosen
- * with {@code app.trends.provider}: {@code mock}, {@code csv}, {@code serpapi}, and later DataForSEO
- * (each using Spring {@code RestClient}).
+ * with {@code app.trends.provider} and {@code app.trends.fallback-provider}: {@code mock}, {@code csv},
+ * {@code serpapi} or {@code dataforseo}. Use them through {@link TrendsProviders}.
  * <p>
  * Fetching and parsing are separate so the raw response can be cached in {@code provider_responses} and parsed
  * again from the cache.
