@@ -1,6 +1,10 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
+import { describeError } from '../lib/errors'
+import { ErrorMessage } from './ErrorMessage'
+import { Loading } from './Loading'
+
 interface Props<T> {
   query: UseQueryResult<T>
   isEmpty?: (data: T) => boolean
@@ -9,29 +13,32 @@ interface Props<T> {
 }
 
 /**
- * Loading, error and empty states for one query (requirements section 11). The loading text mentions a slow
- * start because a sleeping free-tier backend can take a while to wake.
+ * Loading, error and empty states for one query (requirements section 11). When only a background refresh fails,
+ * the data already on screen stays, with a note above it.
  */
 export function QueryState<T>({ query, isEmpty, empty, children }: Props<T>) {
-  if (query.isPending) {
+  if (query.isPending) return <Loading />
+  if (query.data === undefined) {
     return (
-      <p role="status" className="py-8 text-center text-stone-500">
-        Loading… the first request can take a little while if the server was asleep.
-      </p>
+      <ErrorMessage
+        message={query.error ? describeError(query.error) : 'Something went wrong'}
+        onRetry={() => void query.refetch()}
+      />
     )
   }
-  if (query.isError) {
-    return (
-      <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-4 text-red-800">
-        <p>{query.error.message}</p>
-        <button type="button" onClick={() => query.refetch()} className="mt-2 text-sm font-medium underline">
-          Try again
-        </button>
-      </div>
-    )
-  }
-  if (isEmpty?.(query.data)) {
-    return <div className="py-8 text-center text-stone-500">{empty ?? 'Nothing here yet.'}</div>
-  }
-  return <>{children(query.data)}</>
+  return (
+    <>
+      {query.isError && (
+        <ErrorMessage
+          message={`Could not refresh, so this may be out of date. ${describeError(query.error)}`}
+          onRetry={() => void query.refetch()}
+        />
+      )}
+      {isEmpty?.(query.data) ? (
+        <div className="py-8 text-center text-stone-500">{empty ?? 'Nothing here yet.'}</div>
+      ) : (
+        children(query.data)
+      )}
+    </>
+  )
 }
