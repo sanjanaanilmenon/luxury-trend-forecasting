@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { useCreateReport } from '../api/reports'
+import { SlowServerHint } from '../components/Loading'
 import { RegionSelect } from '../components/RegionSelect'
+import { describeError } from '../lib/errors'
 
 /** Starts a report, then opens it. The API has no endpoint for listing past reports yet. */
 export function ReportsPage() {
@@ -30,9 +32,17 @@ export function ReportsPage() {
             {create.isPending ? 'Starting…' : 'Generate report'}
           </button>
         </div>
+        <p className="text-xs text-stone-500">
+          To report on a country that is not listed, open it on the{' '}
+          <Link to="/" className="underline">
+            dashboard
+          </Link>{' '}
+          first so its data is fetched.
+        </p>
+        {create.isPending && <SlowServerHint />}
         {create.isError && (
           <p role="alert" className="text-sm text-red-700">
-            {create.error.message}
+            {describeError(create.error)}
           </p>
         )}
       </div>

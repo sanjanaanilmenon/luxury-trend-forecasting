@@ -1,9 +1,10 @@
 import Markdown, { type Components } from 'react-markdown'
 import { Link, useParams } from 'react-router-dom'
 
-import { isInProgress, useReport } from '../api/reports'
+import { isInProgress, useExportReport, useReport } from '../api/reports'
 import type { Citation, ReportResponse } from '../api/types'
 import { QueryState } from '../components/QueryState'
+import { describeError } from '../lib/errors'
 
 // Tailwind resets heading and list styles, so the report's markdown elements are styled here.
 const markdownComponents: Components = {
@@ -54,8 +55,9 @@ function ReportView({ report }: { report: ReportResponse }) {
     )
   }
   return (
-    <article className="rounded-lg bg-white p-6 shadow-sm">
-      <div className="space-y-3">
+    <article className="rounded-lg bg-white p-4 shadow-sm sm:p-6">
+      <ExportButton report={report} />
+      <div className="space-y-3 break-words">
         <Markdown components={markdownComponents}>{report.content ?? ''}</Markdown>
       </div>
       <Citations citations={report.citations ?? []} />
@@ -63,6 +65,27 @@ function ReportView({ report }: { report: ReportResponse }) {
         <p className="mt-6 text-xs text-stone-500">Generated {new Date(report.completedAt).toLocaleString()}</p>
       )}
     </article>
+  )
+}
+
+function ExportButton({ report }: { report: ReportResponse }) {
+  const exportReport = useExportReport()
+  return (
+    <div className="mb-4 flex flex-col items-end gap-2">
+      <button
+        type="button"
+        onClick={() => exportReport.mutate(report)}
+        disabled={exportReport.isPending}
+        className="rounded-md border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-50 disabled:opacity-50"
+      >
+        {exportReport.isPending ? 'Preparing PDF…' : 'Download PDF'}
+      </button>
+      {exportReport.isError && (
+        <p role="alert" className="text-sm text-red-700">
+          The PDF could not be downloaded. {describeError(exportReport.error)}
+        </p>
+      )}
+    </div>
   )
 }
 
