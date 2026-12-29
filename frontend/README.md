@@ -27,7 +27,7 @@ npm run gen:api    # regenerate API types from the running backend's OpenAPI spe
 - `src/auth/`: `AuthContext` (JWT kept in memory only) and the `RequireAuth` route guard
 - `src/components/`: `Layout` (header and nav), `QueryState` (loading / error / empty states), `ErrorBoundary`, region picker and notices, charts
 - `src/lib/`: formatting, error messages, score breakdown, mention data
-- `src/pages/`: `LoginPage` (sign in and register), `DashboardPage` (top trends as chart and list, region and category filters), `TrendDetailPage`, `CompetitorsPage` (track brands, compare mentions, spikes), `ReportsPage` (start a report), `ReportPage` (polls until ready, then shows it and offers the PDF)
+- `src/pages/`: `LoginPage` (sign in and register), `DashboardPage` (top trends as chart and list, region and category filters), `TrendDetailPage` (search interest, score history, score breakdown, articles), `CompetitorsPage` (track brands, compare mentions, spikes), `ReportsPage` (start a report), `ReportPage` (polls until ready, then shows it and offers the PDF)
 - `src/test/render.tsx`: `renderWithProviders`, `mockFetch` and `signIn` for tests
 
 ## Behaviour worth knowing
