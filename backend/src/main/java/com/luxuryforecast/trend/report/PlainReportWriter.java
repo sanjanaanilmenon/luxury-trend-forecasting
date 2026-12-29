@@ -32,8 +32,8 @@ class PlainReportWriter {
 			sb.append(String.format(Locale.ROOT, "- Score **%.1f** out of 100 (%s)%n", trend.score(), trend.category()));
 			if (!trend.components().isEmpty()) {
 				sb.append(String.format(Locale.ROOT,
-						"- Recent search interest averages %.1f against a baseline of %.1f (%+.0f%%)%n",
-						trend.component("level"), trend.component("baseline"), growth(trend) * 100));
+						"- Recent search interest averages %.1f against a baseline of %.1f (%+d%%)%n",
+						trend.component("level"), trend.component("baseline"), Math.round(growth(trend) * 100)));
 				sb.append(duration((int) trend.component("durationWeeks")));
 			}
 			for (int index : trend.sources()) {
