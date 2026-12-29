@@ -1,67 +1,59 @@
 package com.luxuryforecast.trend.report;
 
-import java.util.List;
+import java.time.Duration;
 
-import com.luxuryforecast.trend.trends.TrendDtos.TrendSummary;
-import com.luxuryforecast.trend.trends.TrendRepository;
-import com.luxuryforecast.trend.trends.TrendService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * Builds report content in the background; the client polls {@code GET /api/reports/{id}}.
- * <p>
- * Placeholder: lists the region's top scored trends. The real version retrieves linked articles (RAG), prompts the
- * LLM with forced citations under a per-report token cap, and fills {@link Citation}s.
+ * Builds report content in the background; the client polls {@code GET /api/reports/{id}}. The AI writer is tried
+ * first and the plain writer covers for it, so a report only fails when its data cannot be read.
  */
 @Component
 class ReportGenerator {
 
 	private static final Logger log = LoggerFactory.getLogger(ReportGenerator.class);
 
-	private static final int TOP_TRENDS = 10;
-
 	private final ReportRepository reports;
 
-	private final TrendRepository trends;
+	private final ReportContextLoader contextLoader;
 
-	ReportGenerator(ReportRepository reports, TrendRepository trends) {
+	private final AiReportWriter aiWriter;
+
+	private final PlainReportWriter plainWriter;
+
+	private final ReportProperties props;
+
+	ReportGenerator(ReportRepository reports, ReportContextLoader contextLoader, AiReportWriter aiWriter,
+			PlainReportWriter plainWriter, ReportProperties props) {
 		this.reports = reports;
-		this.trends = trends;
+		this.contextLoader = contextLoader;
+		this.aiWriter = aiWriter;
+		this.plainWriter = plainWriter;
+		this.props = props;
 	}
 
 	@Async
 	public void generateAsync(long reportId) {
+		long started = System.nanoTime();
 		Report report = this.reports.findById(reportId).orElseThrow();
 		report.markRunning();
 		this.reports.save(report);
 		try {
-			List<TrendSummary> top = this.trends.findTopTrends(report.getRegion(), null, PageRequest.of(0, TOP_TRENDS))
-				.getContent();
-			report.complete(render(report.getRegion(), top), List.of());
+			ReportContext context = this.contextLoader.load(report.getRegion());
+			Duration timeLeft = this.props.timeBudget().minusNanos(System.nanoTime() - started);
+			ReportDraft draft = this.aiWriter.write(context, timeLeft).orElseGet(() -> this.plainWriter.write(context));
+			report.complete(draft.content(), draft.citations());
 		}
 		catch (RuntimeException ex) {
+			// The cause stays in the log; users see the error field.
 			log.error("Report {} failed", reportId, ex);
-			report.fail(ex.getMessage());
+			report.fail("The report could not be generated. Please try again.");
 		}
 		this.reports.save(report);
-	}
-
-	private static String render(String region, List<TrendSummary> top) {
-		StringBuilder sb = new StringBuilder("# Trend report: ").append(region).append("\n\n");
-		if (top.stream().allMatch(t -> t.score() == null)) {
-			return sb.append("No scored trends yet for this region.\n").toString();
-		}
-		for (TrendSummary t : top) {
-			if (t.score() != null) {
-				sb.append(String.format("- **%s** (%s): score %.1f%n", t.label(), t.category(), t.score()));
-			}
-		}
-		return sb.append('\n').append(TrendService.SOURCE_LABEL).append('\n').toString();
 	}
 
 }

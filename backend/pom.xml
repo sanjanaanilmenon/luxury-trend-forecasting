@@ -29,6 +29,10 @@
 	<properties>
 		<java.version>21</java.version>
 		<springdoc.version>3.2.1</springdoc.version>
+		<bucket4j.version>8.23.0</bucket4j.version>
+		<!-- 3.x is the last OpenPDF line that runs on Java 21; 4.x needs Java 25 -->
+		<openpdf.version>3.0.8</openpdf.version>
+		<commonmark.version>0.33.0</commonmark.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -76,6 +80,28 @@
 		<dependency>
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>com.bucket4j</groupId>
+			<artifactId>bucket4j_jdk17-core</artifactId>
+			<version>${bucket4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>com.github.librepdf</groupId>
+			<artifactId>openpdf</artifactId>
+			<version>${openpdf.version}</version>
+		</dependency>
+		<dependency>
+			<!-- Liberation fonts: the built-in PDF fonts only cover Latin-1 -->
+			<groupId>com.github.librepdf</groupId>
+			<artifactId>openpdf-fonts-extra</artifactId>
+			<version>${openpdf.version}</version>
+		</dependency>
+		<dependency>
+			<!-- parses report Markdown for the PDF export and for checking generated text -->
+			<groupId>org.commonmark</groupId>
+			<artifactId>commonmark</artifactId>
+			<version>${commonmark.version}</version>
 		</dependency>
 
 		<dependency>
