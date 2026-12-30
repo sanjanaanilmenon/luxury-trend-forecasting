@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.luxuryforecast.trend.config.AppProperties;
+import com.luxuryforecast.trend.ingest.RegionSeries.Coverage;
 import com.luxuryforecast.trend.ingest.RegionSeriesStore.Outcome;
 import com.luxuryforecast.trend.provider.ProviderResponseCache;
 import com.luxuryforecast.trend.provider.ProviderUnavailableException;
@@ -45,6 +46,9 @@ import org.springframework.stereotype.Service;
  * When the primary provider cannot serve a whole region, the fallback is tried for the whole region, because terms
  * from two providers are not on one scale. A CSV fallback cannot fetch: it reuses the newest imported files, and only
  * when they are newer than what is stored. If nothing better is found the stored data stays as it is.
+ * <p>
+ * A CSV primary cannot fetch either. An automated fallback then pulls new on-demand regions, and preset regions whose
+ * weekly import was missed.
  * <p>
  * Steps 5-7 (secondary sources, article linking, competitor spikes) run separately, from {@code content}, {@code ai}
  * and {@code competitor}.
@@ -131,10 +135,7 @@ public class IngestionService {
 
 	/** Whether a non-preset region could be fetched now. A pull that would run out of quota halfway is not started. */
 	public OnDemandCapacity onDemandCapacity() {
-		List<TrendsProvider> automated = Stream
-			.concat(Stream.of(this.providers.primary()), this.providers.fallback().stream())
-			.filter(TrendsProvider::supportsAutomatedFetch)
-			.toList();
+		List<TrendsProvider> automated = automatedProviders();
 		if (automated.isEmpty()) {
 			return OnDemandCapacity.NOT_SUPPORTED;
 		}
@@ -144,41 +145,61 @@ public class IngestionService {
 		return room ? OnDemandCapacity.AVAILABLE : OnDemandCapacity.QUOTA_USED_UP;
 	}
 
+	private List<TrendsProvider> automatedProviders() {
+		return Stream.concat(Stream.of(this.providers.primary()), this.providers.fallback().stream())
+			.filter(TrendsProvider::supportsAutomatedFetch)
+			.toList();
+	}
+
+	/**
+	 * Whether a pull is useful. Always with an automated primary; with a CSV primary only when the imports do not cover
+	 * the region, so that the fallback does not spend its quota on, or replace, data that is kept up to date by hand.
+	 */
+	public boolean isFetchDue(String region) {
+		if (this.providers.primary().supportsAutomatedFetch() || this.store.incomplete(region)) {
+			return true;
+		}
+		// The weekly run comes before that week's import, so being one week behind is normal.
+		LocalDate expected = lastCompleteWeekStart().minusWeeks(1);
+		return this.store.lastWeek(region).map(last -> last.isBefore(expected)).orElse(true);
+	}
+
 	/**
 	 * Fetches, stores and scores one region.
 	 * @param onDemand true for a user-triggered pull: only the top terms, and a lower quota limit
 	 * @return false when no provider had data that could be stored
-	 * @throws RuntimeException the primary's failure, when nothing was stored because of it
+	 * @throws RuntimeException the provider's failure, when nothing was stored because of it
 	 */
 	public boolean ingestRegion(String region, boolean onDemand) {
 		// Without automated fetching the data arrives by import, so there is only something to rescore.
-		if (this.providers.primary().supportsAutomatedFetch() && !fetchRegion(region, onDemand)) {
+		List<TrendsProvider> automated = automatedProviders();
+		if (!automated.isEmpty() && isFetchDue(region) && !fetchRegion(automated.get(0), region, onDemand)) {
 			return false;
 		}
 		this.scoring.scoreRegion(region);
 		return true;
 	}
 
-	private boolean fetchRegion(String region, boolean onDemand) {
+	private boolean fetchRegion(TrendsProvider provider, String region, boolean onDemand) {
 		List<Trend> active = this.trends.findByStatus(TrendStatus.ACTIVE);
 		Map<String, Trend> byLabel = active.stream()
 			.collect(Collectors.toMap(t -> t.getLabel().toLowerCase(Locale.ROOT), Function.identity()));
 		List<String> labels = onDemand ? topLabels() : active.stream().map(Trend::getLabel).toList();
 
-		Fetched primary = fetch(this.providers.primary(), region, labels, onDemand);
-		if (primary.failure() != null) {
+		Fetched fetched = fetch(provider, region, labels, onDemand);
+		if (fetched.failure() != null && provider == this.providers.primary()) {
 			Optional<RegionSeries> fallback = fallbackSeries(region, labels, byLabel.keySet(), onDemand)
-				.filter(f -> f.complete() || f.series().size() > primary.data().series().size());
+				.filter(f -> f.complete() || f.series().size() > fetched.data().series().size());
 			if (fallback.isPresent() && publish(region, fallback.get(), byLabel)) {
 				return true;
 			}
 		}
 		// After a failed batch the terms in it keep their previous series.
-		if (publish(region, primary.data(), byLabel)) {
+		if (publish(region, fetched.data(), byLabel)) {
 			return true;
 		}
-		if (primary.failure() != null) {
-			throw primary.failure();
+		if (fetched.failure() != null) {
+			throw fetched.failure();
 		}
 		return false;
 	}
@@ -219,6 +240,7 @@ public class IngestionService {
 
 		Map<String, List<WeeklyPoint>> series = new LinkedHashMap<>();
 		RuntimeException failure = null;
+		boolean gaps = false;
 		for (int i = 0; i < labels.size(); i += batchSize) {
 			List<String> terms = new ArrayList<>(labels.subList(i, Math.min(i + batchSize, labels.size())));
 			if (anchorTerm != null) {
@@ -229,6 +251,7 @@ public class IngestionService {
 						onDemand);
 				if (result.series().isEmpty()) {
 					log.warn("No search interest for {} in {}", terms, region);
+					gaps = true;
 					continue;
 				}
 				series.putAll((anchorTerm != null) ? AnchorRescaler.rescale(result.series(), anchorTerm)
@@ -245,7 +268,8 @@ public class IngestionService {
 			}
 		}
 		log.info("Fetched {} of {} terms for {} from '{}'", series.size(), labels.size(), region, provider.name());
-		return new Fetched(new RegionSeries(provider.name(), anchorTerm, from, to, series, failure == null), failure);
+		Coverage coverage = (failure != null) ? Coverage.FAILED : gaps ? Coverage.GAPS : Coverage.COMPLETE;
+		return new Fetched(new RegionSeries(provider.name(), anchorTerm, from, to, series, coverage), failure);
 	}
 
 	private static int batchSize(TrendsProvider provider) {

@@ -31,6 +31,9 @@ public class SerpApiStub {
 	/** Answers "no results", as Google does for terms nobody searches for. */
 	public volatile boolean empty;
 
+	/** Answers "no results" to the calls it accepts. */
+	public volatile IntPredicate emptyCall = call -> false;
+
 	private final HttpServer server;
 
 	public SerpApiStub() {
@@ -53,6 +56,7 @@ public class SerpApiStub {
 		this.failCall = call -> false;
 		this.gate = new CountDownLatch(0);
 		this.empty = false;
+		this.emptyCall = call -> false;
 	}
 
 	public void stop() {
@@ -60,14 +64,15 @@ public class SerpApiStub {
 	}
 
 	private void respond(HttpExchange exchange) throws IOException {
-		boolean fail = this.failCall.test(this.calls.incrementAndGet());
+		int call = this.calls.incrementAndGet();
+		boolean fail = this.failCall.test(call);
 		try {
 			this.gate.await(20, TimeUnit.SECONDS);
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
 		}
-		byte[] body = (this.empty ? "{\"error\":\"Google Trends hasn't returned any results for this query.\"}"
+		byte[] body = (this.empty || this.emptyCall.test(call) ? "{\"error\":\"Google Trends hasn't returned any results for this query.\"}"
 				: timeline(exchange))
 			.getBytes(StandardCharsets.UTF_8);
 		exchange.getResponseHeaders().add("Content-Type", "application/json");

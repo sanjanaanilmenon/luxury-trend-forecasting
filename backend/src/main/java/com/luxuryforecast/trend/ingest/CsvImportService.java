@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -21,6 +22,7 @@ import com.luxuryforecast.trend.provider.WeeklyPoint;
 import com.luxuryforecast.trend.scoring.TrendScoringService;
 import com.luxuryforecast.trend.trends.Trend;
 import com.luxuryforecast.trend.trends.TrendRepository;
+import com.luxuryforecast.trend.trends.TrendStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.stereotype.Service;
@@ -30,7 +32,7 @@ import org.springframework.stereotype.Service;
  * replace the region's series and rescore.
  * <p>
  * While the region holds data from another provider or window, files are only collected: they take over together once
- * they cover every term the region has, because the two scales must not be mixed (see {@link RegionSeriesStore}).
+ * they cover every active term the region has, because the two scales must not be mixed (see {@link RegionSeriesStore}).
  */
 @Service
 public class CsvImportService {
@@ -95,7 +97,13 @@ public class CsvImportService {
 		TrendsQuery query = new TrendsQuery(parsed.terms(), code, startDate, endDate);
 		this.responseCache.store(CsvPayload.PROVIDER, query.requestKey(), code, this.jsonMapper.writeValueAsString(file),
 				this.props.trends().csvRetention());
-		Outcome outcome = this.store.publish(code, this.files.matching(code, imported, byLabel.keySet()), byLabel);
+		// Archived terms can still be imported, but nobody exports them any more, so a set is complete without them.
+		Set<String> active = this.trends.findByStatus(TrendStatus.ACTIVE)
+			.stream()
+			.map(t -> t.getLabel().toLowerCase(Locale.ROOT))
+			.collect(Collectors.toSet());
+		Outcome outcome = this.store.publish(code, this.files.matching(code, imported, byLabel.keySet(), active),
+				byLabel);
 		if (outcome.stored()) {
 			this.scoring.scoreRegion(code);
 		}

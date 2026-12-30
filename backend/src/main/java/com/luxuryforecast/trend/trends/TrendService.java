@@ -10,6 +10,7 @@ import com.luxuryforecast.trend.common.PageResponse;
 import com.luxuryforecast.trend.config.AppProperties;
 import com.luxuryforecast.trend.content.TrendArticleRepository;
 import com.luxuryforecast.trend.region.RegionDataLookup;
+import com.luxuryforecast.trend.region.RegionDataLookup.RegionData;
 import com.luxuryforecast.trend.trends.TrendDtos.ArticleRef;
 import com.luxuryforecast.trend.trends.TrendDtos.InterestPoint;
 import com.luxuryforecast.trend.trends.TrendDtos.ScorePoint;
@@ -65,7 +66,7 @@ public class TrendService {
 		PageRequest request = PageRequest.of(page, size);
 		var result = this.presetRegions.contains(region) ? this.trends.findTopTrends(region, category, request)
 				: this.trends.findScoredTrends(region, category, request);
-		Instant lastUpdated = this.regionData.updatedAt(region).orElse(null);
+		Instant lastUpdated = this.regionData.find(region).map(RegionData::updatedAt).orElse(null);
 		return new TrendsResponse(region, lastUpdated, SOURCE_LABEL, PageResponse.of(result), null);
 	}
 

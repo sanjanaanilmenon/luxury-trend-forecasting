@@ -13,6 +13,7 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.luxuryforecast.trend.report.ReportContext.SourceDoc;
 
@@ -22,6 +23,7 @@ import com.luxuryforecast.trend.report.ReportContext.SourceDoc;
  * <li>citation markers of sources that were not provided are removed</li>
  * <li>paragraphs and bullets left without a marker are deleted</li>
  * <li>paragraphs and bullets with a figure that is in neither the trend data nor a cited source are deleted</li>
+ * <li>headings lose a figure that is in neither, or are deleted when nothing is left</li>
  * <li>links, images and HTML are stripped, because article text could have asked for them</li>
  * </ul>
  * The text is rejected if too much had to be deleted or if no source is cited. The check cannot tell whether a cited
@@ -44,6 +46,9 @@ final class ReportValidator {
 
 	private static final Pattern RANGE = Pattern.compile("(\\d+)\\s*[–-]\\s*(\\d+)");
 
+	/** A heading may name a year or season, such as "Outlook for 2027", that no source mentions. */
+	private static final Pattern YEAR = Pattern.compile("(?<![\\p{L}\\d.,])20\\d{2}(?![\\d.,]*\\d|\\s?%)");
+
 	private static final Pattern NUMBER = Pattern
 		.compile("(?<![\\p{L}\\d.,])\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:\\s?%)?");
 
@@ -62,7 +67,7 @@ final class ReportValidator {
 		Set<BigDecimal> facts = numbers(ReportPrompt.facts(context));
 		for (Block block : blocks(stripActiveContent(generated))) {
 			if (block.heading()) {
-				kept.add(new Block(true, headingText(block.text())));
+				supportedHeading(block.text(), facts, context).ifPresent(text -> kept.add(new Block(true, text)));
 				continue;
 			}
 			claims++;
@@ -111,6 +116,18 @@ final class ReportValidator {
 			.collect(Collectors.joining("\n"));
 	}
 
+	/** The heading without markers, cut before its colon or dash if a figure after it is unsupported. */
+	private static Optional<String> supportedHeading(String heading, Set<BigDecimal> facts, ReportContext context) {
+		Set<Integer> cited = citedIndexes(normalizeMarkers(heading, context.sources().size()));
+		String text = headingText(heading);
+		String cut = text.replaceFirst("\\s*(?::|\\s[–—-])\\s.*$", "");
+		return Stream.of(text, cut)
+			.filter(t -> HEADING.matcher(t).matches())
+			.filter(t -> figuresSupported(YEAR.matcher(t.replaceFirst("^#+\\s+", "")).replaceAll(""), cited, facts,
+					context))
+			.findFirst();
+	}
+
 	private static String headingText(String heading) {
 		String text = DATA_MARKER.matcher(MARKER.matcher(heading).replaceAll("")).replaceAll("").trim();
 		// The report adds its own title, so generated headings start at the second level.
@@ -124,6 +141,9 @@ final class ReportValidator {
 			Set<Integer> indexes = new TreeSet<>();
 			for (String part : m.group(1).split("\\s*[,;]\\s*")) {
 				Matcher range = RANGE.matcher(part);
+				if (!range.matches() && !part.matches("\\d+")) {
+					continue; // a date such as [2026-12-30], which names no source
+				}
 				int from = Integer.parseInt(range.matches() ? range.group(1) : part);
 				int to = range.matches() ? Integer.parseInt(range.group(2)) : from;
 				for (int i = from; i <= Math.min(to, sourceCount); i++) {

@@ -6,12 +6,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import com.luxuryforecast.trend.common.CurrentUser;
 import com.luxuryforecast.trend.common.Regions;
 import com.luxuryforecast.trend.config.AppProperties;
 import com.luxuryforecast.trend.ingest.IngestionService;
+import com.luxuryforecast.trend.region.RegionDataLookup.RegionData;
 import com.luxuryforecast.trend.region.RegionStatus.State;
 import com.luxuryforecast.trend.trends.TrendInterestRepository;
 
@@ -76,8 +78,12 @@ public class RegionService {
 	}
 
 	private RegionStatus presetStatus(String code) {
-		if (this.data.updatedAt(code).isPresent()) {
-			return new RegionStatus(State.READY, null, null);
+		Optional<RegionData> held = this.data.find(code);
+		if (held.isPresent()) {
+			if (held.get().incomplete() && !this.ingestion.isScheduled(code)) {
+				this.onDemand.retryPreset(code, held.get());
+			}
+			return new RegionStatus(State.READY, OnDemandRegions.incompleteMessage(code, held.get()), null);
 		}
 		if (this.ingestion.isScheduled(code)) {
 			return new RegionStatus(State.FETCHING, null, null);

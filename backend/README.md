@@ -67,9 +67,14 @@ the dashes and use underscores for dots, so `app.trends.serpapi.monthly-limit` i
 **Fallback.** When the primary runs out of quota or a call fails, the fallback is tried for the whole region. An
 automated fallback fetches; note that `dataforseo` bills for it. A `csv` fallback uses the newest imported files, kept
 for 90 days, and only when they are newer than the stored data. If neither helps, the region keeps its data.
+With a `csv` primary, an automated fallback pulls on-demand regions, and preset regions without data or whose import was
+missed for a week.
+
+**Partial pulls.** When some requests fail, the other terms are stored and the dashboard says that the region is
+incomplete. The failed requests are sent again when someone opens the region 6 hours later or more.
 
 **One scale per region.** Values from different providers, anchor terms or window lengths cannot be compared, so a
-region holds only one kind. New data on another scale replaces the region only when it covers all of its terms, or when
+region holds only one kind. New data on another scale replaces the region only when it covers all of its active terms, or when
 the stored data is more than four weeks behind. Data that ends earlier than the stored data is always refused.
 
 **CSV import.** `POST /api/admin/trends/import` (admin, multipart) takes `file`, `region`, `anchorTerm`, `startDate`,
@@ -93,7 +98,8 @@ with the reason. Failed pulls are remembered in memory for an hour, so a restart
 | `GET /actuator/health` | Public | Health check |
 
 [weekly-ingest.yml](../.github/workflows/weekly-ingest.yml) calls the first one every Monday;
-[daily-content.yml](../.github/workflows/daily-content.yml) calls `/internal/ingest/content` every evening (UTC).
+[daily-content.yml](../.github/workflows/daily-content.yml) calls `/internal/ingest/content` every 4 hours, because some
+feeds only list their latest few articles.
 
 **Pruning** keeps 400 days of scores (always at least each term's newest one), 260 weeks of interest and unexpired
 provider responses. Change it under `app.trends.retention`.

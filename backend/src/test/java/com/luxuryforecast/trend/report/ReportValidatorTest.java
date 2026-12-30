@@ -36,6 +36,26 @@ class ReportValidatorTest {
 		assertThat(ReportValidator.validate("Quiet luxury rose 5%. [1]", this.context)).isEmpty();
 	}
 
+	@Test
+	void removesBracketedDatesInsteadOfFailing() {
+		ReportDraft draft = validate("Coats sell well. [2026-12-30][1]\n\nFlats lead. [1-2-3][3]");
+		assertThat(draft.content()).isEqualTo("Coats sell well. [1]\n\nFlats lead. [2]\n");
+	}
+
+	@Test
+	void unsupportedFiguresInHeadingsAreRemoved() {
+		assertThat(validate("### Linen: searches up 400%\nCoats sell. [1]").content())
+			.isEqualTo("### Linen\n\nCoats sell. [1]\n");
+		assertThat(validate("### Searches up 400%\nCoats sell. [1]").content()).isEqualTo("Coats sell. [1]\n");
+	}
+
+	@Test
+	void keepsHeadingsWithSupportedFiguresAndYears() {
+		assertThat(validate("### Flats: 35% of arrivals [3]\nFlats lead. [3]").content())
+			.startsWith("### Flats: 35% of arrivals\n");
+		assertThat(validate("## Outlook for 2027\nCoats sell. [1]").content()).startsWith("## Outlook for 2027\n");
+	}
+
 	private ReportDraft validate(String text) {
 		return ReportValidator.validate(text, this.context).orElseThrow();
 	}

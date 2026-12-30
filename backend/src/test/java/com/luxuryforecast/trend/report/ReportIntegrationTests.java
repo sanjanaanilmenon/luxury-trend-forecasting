@@ -279,6 +279,10 @@ class ReportIntegrationTests {
 			.filter(t -> t.getLabel().equals(label))
 			.findFirst()
 			.orElseThrow();
+		this.jdbc.update("""
+				insert into trend_interest (trend_id, week_start, region, interest) values (?, date '2026-12-20', 'US', 60)
+				on conflict do nothing
+				""", trend.getId());
 		this.scores.save(new TrendScore(trend, "US", Instant.now(), score,
 				Map.of("level", 60.0, "baseline", 50.0, "growth", 0.2, "durationWeeks", 5.0)));
 	}

@@ -67,7 +67,7 @@ export function AddCompetitorForm() {
         </p>
       )}
       <p role="status" className="text-sm text-stone-600">
-        {add.isSuccess && `Added ${add.data.brandName}. Its mentions appear after the next daily collection.`}
+        {add.isSuccess && `Added ${add.data.brandName}. Its mentions appear after the next collection.`}
       </p>
 
       <button

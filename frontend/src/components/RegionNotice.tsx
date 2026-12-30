@@ -6,7 +6,7 @@ interface Props {
   onCheckAgain: () => void
 }
 
-/** Explains why a region outside the presets has no trends yet, or shows only some of them. */
+/** Explains why a region outside the presets has no trends yet, shows only some of them, or could not be updated completely. */
 export function RegionNotice({ status, pollingStopped, onCheckAgain }: Props) {
   if (status.state === 'FETCHING') {
     return (
@@ -35,6 +35,16 @@ export function RegionNotice({ status, pollingStopped, onCheckAgain }: Props) {
       </p>
     )
   }
-  if (status.termLimit === null || status.termLimit === undefined) return null
-  return <p className="text-sm text-stone-600">Showing top {status.termLimit} terms for this region</p>
+  return (
+    <>
+      {status.message && (
+        <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {status.message}
+        </p>
+      )}
+      {status.termLimit != null && (
+        <p className="text-sm text-stone-600">Showing top {status.termLimit} terms for this region</p>
+      )}
+    </>
+  )
 }

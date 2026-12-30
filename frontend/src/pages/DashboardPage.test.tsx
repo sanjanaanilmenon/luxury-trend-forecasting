@@ -145,6 +145,15 @@ describe('dashboard', () => {
     await waitFor(() => expect(count('/api/trends')).toBe(stopped + 1))
   })
 
+  it('says when a region is incomplete and still shows its trends', async () => {
+    mockDashboard(trends(items, { state: 'READY', message: 'Some terms could not be updated.', termLimit: null }))
+    renderWithProviders(<AppRoutes />)
+    await signIn()
+
+    expect(await screen.findByText('Some terms could not be updated.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'quiet luxury' })).toBeInTheDocument()
+  })
+
   it('shows why a region is unavailable', async () => {
     mockDashboard(trends([], { state: 'UNAVAILABLE', message: 'Monthly search quota reached.', termLimit: null }))
     renderWithProviders(<AppRoutes />, { route: '/?region=JP' })

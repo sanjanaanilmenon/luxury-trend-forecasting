@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.luxuryforecast.trend.TestcontainersConfiguration;
 import com.luxuryforecast.trend.ingest.CsvImportService.ImportResult;
 import com.luxuryforecast.trend.provider.ProviderUnavailableException;
+import com.luxuryforecast.trend.trends.TrendRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -48,6 +50,9 @@ class SerpApiIngestionTests {
 	private DataPruner pruner;
 
 	@Autowired
+	private TrendRepository trends;
+
+	@Autowired
 	private JdbcTemplate jdbc;
 
 	@DynamicPropertySource
@@ -63,6 +68,7 @@ class SerpApiIngestionTests {
 	@BeforeEach
 	void reset() {
 		stub.reset();
+		this.jdbc.update("update trends set status = 'ACTIVE'");
 		for (String table : List.of("provider_usage", "provider_responses", "trend_interest", "trend_scores",
 				"region_data")) {
 			this.jdbc.update("delete from " + table);
@@ -89,6 +95,54 @@ class SerpApiIngestionTests {
 		this.ingestion.ingestRegion("US", false);
 		assertThat(this.calls).hasValue(3);
 		assertThat(termsStored("US")).isEqualTo(6);
+		assertThat(incomplete("US")).isTrue();
+
+		// The next run only repeats the failed batch.
+		stub.reset();
+		this.ingestion.ingestRegion("US", false);
+		assertThat(this.calls).hasValue(1);
+		assertThat(termsStored("US")).isEqualTo(10);
+		assertThat(incomplete("US")).isFalse();
+	}
+
+	@Test
+	void archivedTermsKeepTheirSeriesAndScores() {
+		this.ingestion.ingestRegion("US", false);
+		this.jdbc.update("update trends set status = 'ARCHIVED' where label = 'linen'");
+
+		this.ingestion.ingestRegion("US", false);
+
+		assertThat(termsStored("US")).isEqualTo(10);
+		assertThat(scoresOf("linen")).isEqualTo(1);
+		assertThat(scoresOf("burgundy")).isEqualTo(2);
+	}
+
+	@Test
+	void aBatchWithoutResultsKeepsTheStoredTerms() {
+		this.ingestion.ingestRegion("US", false);
+		this.jdbc.update("delete from provider_responses");
+		stub.reset();
+		stub.emptyCall = call -> call == 2;
+
+		this.ingestion.ingestRegion("US", false);
+
+		assertThat(this.calls).hasValue(3);
+		assertThat(termsStored("US")).isEqualTo(10);
+		assertThat(count("select count(*) from trend_scores where region = 'US'")).isEqualTo(20);
+		assertThat(incomplete("US")).isFalse();
+	}
+
+	@Test
+	void archivedTermsDoNotHoldBackAnImport() {
+		serpApiDataEndingWeeksAgo("US", 3);
+		this.jdbc.update("update trends set status = 'ARCHIVED' where label = 'coquette'");
+		importCsv("US", 1, LABELS.subList(0, 4));
+		importCsv("US", 1, LABELS.subList(4, 8));
+
+		assertThat(importCsv("US", 1, LABELS.subList(8, 9)).applied()).isTrue();
+
+		assertThat(origin("US")).isEqualTo("csv");
+		assertThat(scoresOf("coquette")).isEqualTo(1);
 	}
 
 	@Test
@@ -190,8 +244,12 @@ class SerpApiIngestionTests {
 
 		assertThat(origin("US")).isEqualTo("serpapi");
 		assertThat(termsStored("US")).isEqualTo(6);
-		// Terms that lost their series are no longer ranked by their old score.
-		assertThat(count("select count(distinct trend_id) from trend_scores where region = 'US'")).isEqualTo(6);
+		// Terms that lost their series keep their score history but are no longer ranked by it.
+		assertThat(LABELS.subList(0, 8)).allSatisfy(label -> assertThat(scoresOf(label)).isPositive());
+		assertThat(this.trends.findScoredTrends("US", null, PageRequest.of(0, 20)).getTotalElements()).isEqualTo(6);
+		assertThat(this.trends.findTopTrends("US", null, PageRequest.of(0, 20)).getContent())
+			.filteredOn(t -> t.score() != null)
+			.hasSize(6);
 	}
 
 	@Test
@@ -241,6 +299,15 @@ class SerpApiIngestionTests {
 
 	private void useUpQuota() {
 		this.jdbc.update("update provider_usage set request_count = 8");
+	}
+
+	private boolean incomplete(String region) {
+		return this.jdbc.queryForObject("select incomplete from region_data where region = ?", Boolean.class, region);
+	}
+
+	private int scoresOf(String label) {
+		return count("select count(*) from trend_scores s join trends t on t.id = s.trend_id where t.label = '" + label
+				+ "'");
 	}
 
 	private String origin(String region) {

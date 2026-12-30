@@ -1,4 +1,4 @@
-name: Daily content
+name: Content ingestion
 
 # Starts article ingestion and competitor mention counting on the deployed backend (docs/requirements.md sections 6.2 and 8.2).
 # Setup, under Settings > Secrets and variables > Actions:
@@ -7,8 +7,9 @@ name: Daily content
 
 on:
   schedule:
-    # 21:47 UTC, late in the UTC day, so that the day's mention counts are nearly complete.
-    - cron: '47 21 * * *'
+    # Every 4 hours, because some feeds list only their newest 7 to 10 articles, which can be under half a day of news.
+    # The last run is late in the UTC day, so that the day's mention counts are nearly complete.
+    - cron: '47 1,5,9,13,17,21 * * *'
   workflow_dispatch:
 
 permissions: {}

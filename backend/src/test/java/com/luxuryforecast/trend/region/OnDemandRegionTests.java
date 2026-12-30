@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch;
 
 import com.jayway.jsonpath.JsonPath;
 import com.luxuryforecast.trend.TestcontainersConfiguration;
+import com.luxuryforecast.trend.ingest.IngestionService;
 import com.luxuryforecast.trend.ingest.SerpApiStub;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +47,9 @@ class OnDemandRegionTests {
 
 	@Autowired
 	private MockMvcTester mvc;
+
+	@Autowired
+	private IngestionService ingestion;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -168,6 +172,42 @@ class OnDemandRegionTests {
 					"select updated_at > now() - interval '1 day' from region_data where region = 'SE'", Boolean.class))
 				.isTrue());
 		assertThat(stub.calls).hasValue(4);
+	}
+
+	@Test
+	void partlyFetchedRegionSaysSoAndIsRetriedAfterSomeHours() {
+		stub.failCall = call -> call == 2;
+		String token = register();
+		awaitReady("FI", token);
+		assertThat(JsonPath.<String>read(trends("FI", token), "$.regionStatus.message")).contains("Finland");
+		assertThat(stub.calls).hasValue(2);
+
+		age("FI", 7);
+		assertThat(state("FI", token)).isEqualTo("READY");
+		await().atMost(Duration.ofSeconds(20))
+			.until(() -> JsonPath.read(trends("FI", token), "$.regionStatus.message") == null);
+		assertThat(stub.calls).hasValue(3);
+		assertThat(JsonPath.<Integer>read(trends("FI", token), "$.trends.totalElements")).isEqualTo(6);
+	}
+
+	@Test
+	void partlyFetchedPresetIsRetriedToo() {
+		stub.failCall = call -> call == 2;
+		this.ingestion.ingestRegion("FR", false);
+		String token = register();
+		assertThat(JsonPath.<String>read(trends("FR", token), "$.regionStatus.message")).contains("France");
+		assertThat(stub.calls).hasValue(3);
+
+		age("FR", 7);
+		await().atMost(Duration.ofSeconds(20))
+			.until(() -> JsonPath.read(trends("FR", token), "$.regionStatus.message") == null);
+		assertThat(stub.calls).hasValue(4);
+	}
+
+	private void age(String region, int hours) {
+		this.jdbc.update("update region_data set updated_at = now() - make_interval(hours => ?) where region = ?", hours,
+				region);
+		this.caches.getCache("regionData").clear();
 	}
 
 	@Test

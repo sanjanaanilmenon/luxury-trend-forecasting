@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import com.luxuryforecast.trend.ingest.RegionSeries.Coverage;
 import com.luxuryforecast.trend.provider.WeeklyPoint;
 import com.luxuryforecast.trend.trends.Trend;
 
@@ -23,10 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
  * protect a region when data can come from more than one source:
  * <ul>
  * <li>data that ends earlier than the stored data is refused;</li>
- * <li>a region never mixes scales. Data on another scale is only accepted when it covers every term the region holds,
+ * <li>a region never mixes scales. Data on another scale is only accepted when it covers every active term the region holds,
  * and then replaces all of them. When the stored data is over {@value #STALE_WEEKS} weeks behind, the new data wins even
  * if some terms are lost, so one missing term cannot freeze a region.</li>
  * </ul>
+ * Archived terms keep their series, because they are no longer pulled and nothing would bring it back. Scores are never
+ * deleted here: a term that lost its series drops out of the ranking but keeps its score history.
  */
 @Component
 class RegionSeriesStore {
@@ -52,8 +55,10 @@ class RegionSeriesStore {
 		this.jdbc.query("select pg_advisory_xact_lock(hashtext(?))", rs -> {
 		}, "region_data:" + region);
 
-		Set<Long> held = new HashSet<>(this.jdbc
-			.queryForList("select distinct trend_id from trend_interest where region = ?", Long.class, region));
+		Set<Long> held = new HashSet<>(this.jdbc.queryForList("""
+				select distinct i.trend_id from trend_interest i join trends t on t.id = i.trend_id
+				where i.region = ? and t.status = 'ACTIVE'
+				""", Long.class, region));
 		boolean replaceAll = held.isEmpty() || data.complete();
 		if (!held.isEmpty()) {
 			LocalDate heldUntil = lastWeek(region).orElseThrow();
@@ -73,21 +78,18 @@ class RegionSeriesStore {
 		}
 
 		if (replaceAll) {
-			this.jdbc.update("delete from trend_interest where region = ?", region);
-			// A term without a series must not stay ranked by a score from the old data.
-			held.stream()
-				.filter(id -> !series.containsKey(id))
-				.forEach(id -> this.jdbc.update("delete from trend_scores where region = ? and trend_id = ?", region,
-						id));
+			held.forEach(id -> this.jdbc.update("delete from trend_interest where region = ? and trend_id = ?", region,
+					id));
 		}
 		series.forEach((trendId, points) -> write(region, trendId, points));
 		this.jdbc.update("""
-				insert into region_data (region, provider, anchor_term, window_start, window_end, updated_at)
-				values (?, ?, ?, ?, ?, ?)
+				insert into region_data (region, provider, anchor_term, window_start, window_end, updated_at, incomplete)
+				values (?, ?, ?, ?, ?, ?, ?)
 				on conflict (region) do update set provider = excluded.provider, anchor_term = excluded.anchor_term,
 					window_start = excluded.window_start, window_end = excluded.window_end,
-					updated_at = excluded.updated_at
-				""", region, data.provider(), data.anchorTerm(), data.from(), data.to(), Timestamp.from(Instant.now()));
+					updated_at = excluded.updated_at, incomplete = excluded.incomplete
+				""", region, data.provider(), data.anchorTerm(), data.from(), data.to(), Timestamp.from(Instant.now()),
+				data.coverage() == Coverage.FAILED);
 		return new Outcome(true, null);
 	}
 
@@ -95,6 +97,12 @@ class RegionSeriesStore {
 	Optional<LocalDate> lastWeek(String region) {
 		return Optional.ofNullable(this.jdbc.queryForObject("select max(week_start) from trend_interest where region = ?",
 				LocalDate.class, region));
+	}
+
+	/** True when requests of the region's last pull failed. */
+	boolean incomplete(String region) {
+		return this.jdbc.queryForList("select incomplete from region_data where region = ?", Boolean.class, region)
+			.contains(true);
 	}
 
 	/** False when the origin of the stored data is unknown. */

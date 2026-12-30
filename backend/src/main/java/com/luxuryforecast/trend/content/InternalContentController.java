@@ -6,7 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Called daily by a scheduled GitHub Actions workflow with the {@code X-Internal-Secret} header. */
+/** Called every few hours by a scheduled GitHub Actions workflow with the {@code X-Internal-Secret} header. */
 @RestController
 class InternalContentController {
 

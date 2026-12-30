@@ -85,7 +85,7 @@ function Comparison({ brands }: { brands: ChartBrand[] }) {
       {withoutData.length > 0 && (
         <p role="status" className="rounded-md bg-stone-100 p-3 text-sm text-stone-700">
           No mentions collected in this period for {withoutData.map((b) => b.brandName).join(', ')}. Mentions are
-          collected once a day, so a newly added brand shows up after the next collection.
+          collected every few hours, so a newly added brand shows up after the next collection.
         </p>
       )}
       {withData.length > 0 && (

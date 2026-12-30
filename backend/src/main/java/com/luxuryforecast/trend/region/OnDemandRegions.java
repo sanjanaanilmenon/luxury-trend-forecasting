@@ -15,6 +15,7 @@ import com.luxuryforecast.trend.config.AppProperties;
 import com.luxuryforecast.trend.ingest.IngestionService;
 import com.luxuryforecast.trend.ingest.IngestionService.OnDemandCapacity;
 import com.luxuryforecast.trend.provider.ProviderUnavailableException;
+import com.luxuryforecast.trend.region.RegionDataLookup.RegionData;
 import com.luxuryforecast.trend.region.RegionStatus.State;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,9 @@ class OnDemandRegions {
 
 	/** Every page view of a region without data asks for a pull, so a failed one must not repeat at once. */
 	private static final Duration RETRY_DELAY = Duration.ofHours(1);
+
+	/** Only the failed requests are sent again, but each one counts against the quota even when it fails again. */
+	private static final Duration INCOMPLETE_RETRY_DELAY = Duration.ofHours(6);
 
 	private final IngestionService ingestion;
 
@@ -67,21 +71,40 @@ class OnDemandRegions {
 		if (Boolean.TRUE.equals(this.running.get(region))) {
 			return status(State.FETCHING, null);
 		}
-		Optional<Instant> updatedAt = this.data.updatedAt(region);
-		if (updatedAt.isPresent()) {
-			if (updatedAt.get().plus(this.settings.onDemandRefresh()).isBefore(Instant.now())) {
-				refresh(region);
+		Optional<RegionData> held = this.data.find(region);
+		if (held.isPresent()) {
+			if (olderThan(held.get(),
+					held.get().incomplete() ? INCOMPLETE_RETRY_DELAY : this.settings.onDemandRefresh())) {
+				refresh(region, true);
 			}
-			return status(State.READY, null);
+			return status(State.READY, incompleteMessage(region, held.get()));
 		}
 		return firstPull(region, userId);
 	}
 
+	/** Fetches what the weekly run could not. It stops at the on-demand limit, which leaves quota for the next run. */
+	void retryPreset(String region, RegionData held) {
+		if (olderThan(held, INCOMPLETE_RETRY_DELAY)) {
+			refresh(region, false);
+		}
+	}
+
+	/** Null when nothing is missing. */
+	static String incompleteMessage(String region, RegionData held) {
+		return held.incomplete() ? "Some terms for " + Regions.displayName(region)
+				+ " could not be updated, so they may be missing or out of date. They will be tried again automatically."
+				: null;
+	}
+
+	private static boolean olderThan(RegionData held, Duration age) {
+		return held.updatedAt().plus(age).isBefore(Instant.now());
+	}
+
 	/** The old data stays visible meanwhile, and no user is charged: a region costs one pull a week for everybody. */
-	private void refresh(String region) {
+	private void refresh(String region, boolean onDemand) {
 		if (recentFailure(region).isEmpty() && this.ingestion.onDemandCapacity() == OnDemandCapacity.AVAILABLE
-				&& this.running.putIfAbsent(region, false) == null) {
-			start(region);
+				&& this.ingestion.isFetchDue(region) && this.running.putIfAbsent(region, false) == null) {
+			start(region, onDemand);
 		}
 	}
 
@@ -113,7 +136,7 @@ class OnDemandRegions {
 				return status(State.UNAVAILABLE, "You can add one new region per day and already chose "
 						+ Regions.displayName(booked) + " today. Try " + name + " again tomorrow.");
 			}
-			start(region);
+			start(region, true);
 			started = true;
 			return status(State.FETCHING, null);
 		}
@@ -124,14 +147,14 @@ class OnDemandRegions {
 		}
 	}
 
-	private void start(String region) {
-		this.executor.execute(() -> pull(region));
+	private void start(String region, boolean onDemand) {
+		this.executor.execute(() -> pull(region, onDemand));
 	}
 
-	private void pull(String region) {
+	private void pull(String region, boolean onDemand) {
 		String name = Regions.displayName(region);
 		try {
-			if (this.ingestion.ingestRegion(region, true)) {
+			if (this.ingestion.ingestRegion(region, onDemand)) {
 				this.failures.remove(region);
 			}
 			else {

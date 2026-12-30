@@ -330,7 +330,7 @@ The backend exposes JSON endpoints under `/api`. Lists are paginated (`page`, `s
 | GET | /api/reports/{id}/export | Download as PDF | User |
 | POST | /api/admin/trends/import | Upload a Google Trends CSV with region, anchor term and date range | Admin |
 | POST | /internal/ingest | Run ingestion and scoring (called by GitHub Actions) | Secret header |
-| POST | /internal/ingest/content | Fetch the secondary sources and count competitor mentions (called daily by GitHub Actions) | Secret header |
+| POST | /internal/ingest/content | Fetch the secondary sources and count competitor mentions (called every 4 hours by GitHub Actions) | Secret header |
 | GET | /actuator/health | Health check for the host | Public |
 
 ## 14. Non-functional requirements
