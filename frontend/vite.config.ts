@@ -15,6 +15,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // The page tests render whole routes with charts, which is slow on a busy machine or CI runner.
+    testTimeout: 20_000,
     setupFiles: ['./src/test/setup.ts'],
   },
 })

@@ -11,7 +11,7 @@ spring:
     virtual:
       enabled: true        # @Async ingestion/report jobs run on virtual threads
   cache:
-    cache-names: topTrends,regions
+    cache-names: topTrends,regions,regionData
     caffeine:
       spec: maximumSize=1000,expireAfterWrite=1h
   servlet:
@@ -20,6 +20,9 @@ spring:
   mvc:
     problemdetails:
       enabled: true        # one error format (RFC 9457) for every endpoint
+
+server:
+  port: ${PORT:8080}           # container hosts such as Render choose the port
 
 management:
   endpoints:
@@ -36,16 +39,86 @@ app:
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
   trends:
-    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv | serpapi (dataforseo to come)
+    provider: ${APP_TRENDS_PROVIDER:csv}  # mock | csv | serpapi | dataforseo
+    fallback-provider: ${APP_TRENDS_FALLBACK_PROVIDER:csv}  # used when the primary fails or runs out of quota; none = off
     anchor-term: ${APP_TRENDS_ANCHOR_TERM:fashion}
     default-region: US
     preset-regions: US,FR,GB,IT,IN
     history-weeks: 52
     response-cache-ttl: 7d
+    csv-retention: 90d                    # imported CSV files stay usable as the fallback this long
     on-demand-term-limit: 20
+    on-demand-refresh: 7d
+    retention:                            # older rows are deleted by the weekly run
+      scores: 400d
+      interest-weeks: 260
     serpapi:
       api-key: ${SERPAPI_API_KEY:}        # required when provider is serpapi; startup fails without it
       base-url: https://serpapi.com
       monthly-limit: 250                  # free plan
       on-demand-monthly-limit: 180        # on-demand pulls stop here; the rest is kept for the weekly run
       hourly-limit: 50
+    dataforseo:
+      login: ${DATAFORSEO_LOGIN:}         # login and password are required when dataforseo is selected
+      password: ${DATAFORSEO_PASSWORD:}
+      base-url: https://api.dataforseo.com
+      monthly-limit: 800                  # billed per request, so this caps spending
+      on-demand-monthly-limit: 700
+      hourly-limit: 500
+  content:                                # secondary sources: citations, summaries, competitor mentions
+    user-agent: ${APP_CONTENT_USER_AGENT:fashion-trend-research/1.0 (content aggregator)}
+    connect-timeout: 10s
+    read-timeout: 30s
+    max-response-size: 5MB
+    max-articles-per-source: 100
+    max-content-length: 8000              # characters of plain text kept per article
+    retention-days: 120                   # older articles are deleted
+    recount-days: 14                      # competitor mentions are recounted this far back on every run
+    rss:
+      enabled: true
+    youtube:
+      api-key: ${YOUTUBE_API_KEY:}        # blank disables YouTube
+      base-url: https://www.googleapis.com
+      queries: luxury fashion trends,fashion week runway trends
+      max-searches-per-run: 2             # a search is the most expensive call in the free daily quota
+      results-per-search: 25
+      lookback-days: 7
+    reddit:
+      client-id: ${REDDIT_CLIENT_ID:}     # blank id or secret disables Reddit
+      client-secret: ${REDDIT_CLIENT_SECRET:}
+      auth-url: https://www.reddit.com
+      base-url: https://oauth.reddit.com
+      subreddits: fashion,femalefashionadvice,malefashionadvice,handbags
+      posts-per-subreddit: 25
+    wikimedia:
+      enabled: true
+      base-url: https://wikimedia.org
+      project: en.wikipedia
+      history-days: 90                    # pulled the first time a brand is seen
+      max-brands-per-run: 200
+  ai:
+    api-key: ${OPENAI_API_KEY:}             # optional; blank means keyword linking and reports written without AI
+    base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    chat-model: ${OPENAI_CHAT_MODEL:gpt-6-luna}
+    reasoning-effort: low                 # blank leaves it out, for models that do not support it
+    embedding-model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}  # after a change, set articles.embedding to null
+    connect-timeout: 5s
+    read-timeout: 45s
+    linking:
+      batch-size: 50                      # articles per embeddings request
+      max-article-chars: 6000             # keeps one article under the 8,192 token input limit
+      min-relevance: 0.35                 # cosine similarity; tune once real articles are linked
+      max-articles-per-trend: 10
+      lookback: 90d                       # older articles are not linked
+  reports:
+    rate-limit:
+      requests: ${APP_REPORTS_RATE_LIMIT:5}   # per user and period; 429 beyond that
+      period: 1h
+    time-budget: 45s                      # must stay under the 60 second target
+    max-tokens: 16000                     # prompt + output of one report
+    max-output-tokens: 6000               # includes the model's reasoning tokens
+    top-trends: 10
+    articles-per-trend: 3
+    max-sources: 15
+    excerpt-chars: 900
+    cache-ttl: 6h                         # unchanged data reuses the generated text instead of paying again

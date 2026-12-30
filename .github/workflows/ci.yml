@@ -28,6 +28,13 @@ jobs:
       # Testcontainers uses the Docker daemon that ubuntu-latest runners provide.
       - run: ./mvnw -B verify
 
+  # Proves the image still builds; nothing is pushed.
+  backend-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag luxury-trend-backend backend
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Scores every active term in a region from its stored weekly series. */
 @Service
@@ -29,16 +29,23 @@ public class TrendScoringService {
 
 	private final TrendScoreRepository scores;
 
-	TrendScoringService(TrendRepository trends, TrendInterestRepository interest, TrendScoreRepository scores) {
+	private final TransactionOperations transaction;
+
+	TrendScoringService(TrendRepository trends, TrendInterestRepository interest, TrendScoreRepository scores,
+			TransactionOperations transaction) {
 		this.trends = trends;
 		this.interest = interest;
 		this.scores = scores;
+		this.transaction = transaction;
 	}
 
-	/** Returns the number of terms scored. */
-	@Transactional
-	@CacheEvict(cacheNames = { "topTrends", "regions" }, allEntries = true)
+	/** Returns the number of terms scored. Caches are cleared after the commit, so they cannot refill with old data. */
+	@CacheEvict(cacheNames = { "topTrends", "regions", "regionData" }, allEntries = true)
 	public int scoreRegion(String region) {
+		return this.transaction.execute(status -> score(region));
+	}
+
+	private int score(String region) {
 		Instant now = Instant.now();
 		int scored = 0;
 		for (Trend trend : this.trends.findByStatus(TrendStatus.ACTIVE)) {

@@ -44,6 +44,15 @@ class ApiIntegrationTests {
 		String token = register("rules@example.com");
 		assertThat(this.mvc.post().uri("/api/admin/trends/import").header("Authorization", "Bearer " + token))
 			.hasStatus(HttpStatus.FORBIDDEN);
+		assertThat(this.mvc.get().uri("/api/admin/backtest").header("Authorization", "Bearer " + token))
+			.hasStatus(HttpStatus.FORBIDDEN);
+	}
+
+	@Test
+	void frontendOnAnotherOriginCanReadRetryAfter() {
+		assertThat(this.mvc.get().uri("/api/trends").header("Origin", "http://localhost:5173")).headers()
+			.hasValue("Access-Control-Allow-Origin", "http://localhost:5173")
+			.hasValue("Access-Control-Expose-Headers", "Retry-After");
 	}
 
 	@Test
@@ -79,7 +88,7 @@ class ApiIntegrationTests {
 		await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
 			String report = getBody("/api/reports/" + reportId, token);
 			assertThat(JsonPath.<String>read(report, "$.status")).isEqualTo("COMPLETED");
-			assertThat(JsonPath.<String>read(report, "$.content")).contains("Trend report: US");
+			assertThat(JsonPath.<String>read(report, "$.content")).contains("Trend report: US", "without AI");
 		});
 	}
 
@@ -127,6 +136,29 @@ class ApiIntegrationTests {
 			.containsExactlyInAnyOrder("linen", "burgundy");
 
 		assertThat(importCsv(token, csv.toString(), "FR", end)).hasStatus(HttpStatus.BAD_REQUEST);
+	}
+
+	@Test
+	void adminRunsABacktest() {
+		register("backtest@example.com");
+		this.jdbc.update("update users set role = 'ADMIN' where email = ?", "backtest@example.com");
+		String token = login("backtest@example.com");
+		// A term that grows 6% a week, in a region no other test uses.
+		this.jdbc.update("""
+				insert into trend_interest (trend_id, week_start, region, interest)
+				select t.id, date '2025-01-05' + 7 * w, 'AT', 10 * power(1.06, w)
+				from trends t, generate_series(0, 29) w where t.label = 'linen'
+				""");
+
+		String body = getBody("/api/admin/backtest?region=AT&horizonWeeks=4", token);
+		assertThat(JsonPath.<Integer>read(body, "$.observations")).isEqualTo(19);
+		assertThat(JsonPath.<Double>read(body, "$.hitRate")).isEqualTo(1.0);
+		assertThat(JsonPath.<Double>read(body, "$.baseRate")).isEqualTo(1.0);
+		assertThat(JsonPath.<Double>read(body, "$.parameters.minGrowth")).isEqualTo(0.15);
+		assertThat(JsonPath.<String>read(getBody("/api/admin/backtest", token), "$.region")).isEqualTo("US");
+		assertThat(this.mvc.get()
+			.uri("/api/admin/backtest?horizonWeeks=0")
+			.header("Authorization", "Bearer " + token)).hasStatus(HttpStatus.BAD_REQUEST);
 	}
 
 	private MvcTestResult importCsv(String token, String csv, String region, String endDate) {

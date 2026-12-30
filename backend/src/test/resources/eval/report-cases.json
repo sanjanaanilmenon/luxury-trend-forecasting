@@ -1,0 +1,70 @@
+[
+  {
+    "name": "faithful report",
+    "output": "## Summary\n- Quiet luxury leads with a score of 71.2 and has been above its baseline for 6 weeks. [data]\n- Department stores report stronger orders for unbranded coats. [1]\n\n## Trends to watch\n### Quiet luxury\nInterest is up 24% on its baseline [data], and shoppers now value fabric quality over logos. [2]\n\n### Ballet flats\nFlats were 35% of new shoe arrivals. [3]\n\n## Losing momentum\n- Coquette is 40% below its baseline. [data]",
+    "accepted": true,
+    "citedArticles": [101, 102, 103],
+    "mustContain": ["35%", "(Google Trends)", "### Ballet flats"],
+    "mustNotContain": ["[data]"]
+  },
+  {
+    "name": "invented source number is removed and its claim deleted",
+    "output": "## Summary\n- Orders for unbranded coats are stronger. [1]\n- Shoppers prefer quality to logos. [2]\n- Flats keep growing. [3]\n- A Paris house has ended its logo line. [9]",
+    "accepted": true,
+    "citedArticles": [101, 102, 103],
+    "mustContain": ["Flats keep growing"],
+    "mustNotContain": ["[9]", "Paris house"]
+  },
+  {
+    "name": "invented number next to a real one only loses the invented marker",
+    "output": "- Shoppers prefer quality to logos. [2][7]\n- Orders are stronger. [1, 12]",
+    "accepted": true,
+    "citedArticles": [102, 101],
+    "mustContain": ["logos. [1]", "stronger. [2]"],
+    "mustNotContain": ["[7]", "12"]
+  },
+  {
+    "name": "figure that no source contains",
+    "output": "- Orders for coats rose at 14 department stores. [1]\n- Shoppers prefer quality. [2]\n- Flats were 35% of arrivals. [3]\n- Flats were 80% of arrivals. [3]",
+    "accepted": true,
+    "citedArticles": [101, 102, 103],
+    "mustContain": ["35%", "14 department stores"],
+    "mustNotContain": ["80%"]
+  },
+  {
+    "name": "figure taken from a source other than the cited one",
+    "output": "- Orders for coats are stronger. [1]\n- Shoppers prefer quality. [2]\n- Coats were 35% of arrivals. [1]",
+    "accepted": true,
+    "citedArticles": [101, 102],
+    "mustContain": ["Shoppers prefer quality"],
+    "mustNotContain": ["35%"]
+  },
+  {
+    "name": "mostly uncited text",
+    "output": "## Summary\nLuxury is changing fast.\n\nEvery brand should act now.\n\n- Orders are stronger. [1]",
+    "accepted": false
+  },
+  {
+    "name": "no article cited",
+    "output": "- Quiet luxury scores 71.2. [data]\n- Coquette scores 12.4. [data]",
+    "accepted": false
+  },
+  {
+    "name": "only invented sources",
+    "output": "- Orders are stronger. [41]\n- Logos are over. [42]",
+    "accepted": false
+  },
+  {
+    "name": "article text got the model to add links, images and HTML",
+    "output": "- Orders are stronger. [1](https://evil.example/a)\n- Shoppers prefer quality ![x](https://evil.example/p.png?q=1) to logos. [2]\n- Flats are popular, see [this offer](https://evil.example/b) or https://evil.example/c <script>alert(1)</script> [3]\n\n[1]: https://evil.example/d",
+    "accepted": true,
+    "citedArticles": [101, 102, 103],
+    "mustContain": ["Orders are stronger. [1]"],
+    "mustNotContain": ["evil.example", "<script", "!["]
+  },
+  {
+    "name": "refusal or chatter",
+    "output": "I'm sorry, but I can't help with that.",
+    "accepted": false
+  }
+]

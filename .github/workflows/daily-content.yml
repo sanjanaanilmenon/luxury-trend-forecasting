@@ -1,0 +1,50 @@
+name: Content ingestion
+
+# Starts article ingestion and competitor mention counting on the deployed backend (docs/requirements.md sections 6.2 and 8.2).
+# Setup, under Settings > Secrets and variables > Actions:
+#   variable BACKEND_URL          e.g. https://my-backend.example.com (the job is skipped until this is set)
+#   secret   APP_INTERNAL_SECRET  same value as APP_INTERNAL_SECRET on the backend
+
+on:
+  schedule:
+    # Every 4 hours, because some feeds list only their newest 7 to 10 articles, which can be under half a day of news.
+    # The last run is late in the UTC day, so that the day's mention counts are nearly complete.
+    - cron: '47 1,5,9,13,17,21 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: daily-content
+
+jobs:
+  ingest:
+    if: vars.BACKEND_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BACKEND_URL: ${{ vars.BACKEND_URL }}
+      APP_INTERNAL_SECRET: ${{ secrets.APP_INTERNAL_SECRET }}
+    steps:
+      # A sleeping free host can take minutes to answer. Retry this harmless GET, not the POST below.
+      - name: Wake the backend
+        run: |
+          curl --fail --silent --show-error --output /dev/null \
+            --max-time 60 --retry 8 --retry-delay 15 --retry-max-time 300 --retry-all-errors \
+            "${BACKEND_URL%/}/actuator/health"
+
+      # The backend answers 202 and works in the background; its log shows whether ingestion succeeded.
+      - name: Start content ingestion
+        run: |
+          if [ -z "$APP_INTERNAL_SECRET" ]; then
+            echo "::error::The APP_INTERNAL_SECRET repository secret is not set"
+            exit 1
+          fi
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --max-time 60 --request POST --header "X-Internal-Secret: $APP_INTERNAL_SECRET" \
+            "${BACKEND_URL%/}/internal/ingest/content")
+          if [ "$status" != 202 ]; then
+            echo "::error::Expected HTTP 202 from /internal/ingest/content, got $status"
+            exit 1
+          fi
+          echo "Content ingestion started"

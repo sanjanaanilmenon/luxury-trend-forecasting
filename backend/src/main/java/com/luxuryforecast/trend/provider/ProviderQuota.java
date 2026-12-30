@@ -35,7 +35,7 @@ class ProviderQuota {
 	 * @throws ProviderUnavailableException when the monthly limit is reached
 	 */
 	void acquire(String provider, RequestLimits limits, boolean onDemand) {
-		int cap = onDemand ? Math.min(limits.onDemandMonthly(), limits.monthly()) : limits.monthly();
+		int cap = cap(limits, onDemand);
 		if (!countRequest(provider, cap)) {
 			throw new ProviderUnavailableException("Monthly limit of " + cap + (onDemand ? " on-demand" : "")
 					+ " requests reached for provider '" + provider + "'");
@@ -54,17 +54,32 @@ class ProviderQuota {
 		}
 	}
 
+	/** True when at least {@code requests} more fit under the monthly limit. Takes nothing from the quota. */
+	boolean hasRoom(String provider, RequestLimits limits, boolean onDemand, int requests) {
+		Integer used = this.jdbc.queryForObject(
+				"select coalesce(sum(request_count), 0) from provider_usage where provider = ? and month = ?",
+				Integer.class, provider, month());
+		return used + requests <= cap(limits, onDemand);
+	}
+
+	private static int cap(RequestLimits limits, boolean onDemand) {
+		return onDemand ? Math.min(limits.onDemandMonthly(), limits.monthly()) : limits.monthly();
+	}
+
+	private static LocalDate month() {
+		return LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
+	}
+
 	/** Check and increment in one statement, so concurrent pulls cannot pass the cap. */
 	private boolean countRequest(String provider, int cap) {
 		if (cap <= 0) {
 			return false;
 		}
-		LocalDate month = LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
 		return this.jdbc.update("""
 				insert into provider_usage (provider, month, request_count) values (?, ?, 1)
 				on conflict (provider, month) do update set request_count = provider_usage.request_count + 1
 				where provider_usage.request_count < ?
-				""", provider, month, cap) == 1;
+				""", provider, month(), cap) == 1;
 	}
 
 }

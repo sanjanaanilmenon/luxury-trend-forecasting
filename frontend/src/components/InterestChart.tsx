@@ -1,7 +1,7 @@
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 import type { InterestPoint } from '../api/types'
-import { formatWeek } from '../lib/format'
+import { formatDate } from '../lib/format'
 
 /**
  * Weekly search interest after anchor rescaling. The dashed line at 100 is the anchor term's average week, so
@@ -16,7 +16,7 @@ export function InterestChart({ points }: { points: InterestPoint[] }) {
           <CartesianGrid stroke="#e7e5e4" vertical={false} />
           <XAxis
             dataKey="week"
-            tickFormatter={(w: string) => formatWeek(w, { month: 'short', day: 'numeric' })}
+            tickFormatter={(w: string) => formatDate(w, { month: 'short', day: 'numeric' })}
             tick={{ fontSize: 12, fill: '#78716c' }}
             minTickGap={24}
           />
@@ -28,10 +28,10 @@ export function InterestChart({ points }: { points: InterestPoint[] }) {
             label={{ value: 'anchor avg', position: 'insideTopRight', fontSize: 11, fill: '#a8a29e' }}
           />
           <Tooltip
-            labelFormatter={(w) => `Week of ${formatWeek(String(w))}`}
+            labelFormatter={(w) => `Week of ${formatDate(String(w))}`}
             formatter={(value) => [value, 'Interest']}
           />
-          <Line type="monotone" dataKey="interest" stroke="#1c1917" strokeWidth={2} dot={false} />
+          <Line type="monotone" dataKey="interest" stroke="#1c1917" strokeWidth={2} dot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>
     </figure>

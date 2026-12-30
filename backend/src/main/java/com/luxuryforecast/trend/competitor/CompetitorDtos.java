@@ -23,7 +23,11 @@ public final class CompetitorDtos {
 
 	}
 
-	public record ActivityPoint(LocalDate date, int mentionCount, Double zScore, boolean spike) {
+	/**
+	 * @param zScore of the mention count; null until there is enough history
+	 * @param pageViews Wikipedia views of the brand that day, not part of the count or the z-score; null when unknown
+	 */
+	public record ActivityPoint(LocalDate date, int mentionCount, Double zScore, boolean spike, Long pageViews) {
 	}
 
 	public record CompetitorActivityResponse(Long id, String brandName, List<ActivityPoint> activity) {

@@ -2,16 +2,15 @@ package com.luxuryforecast.trend.provider;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * MVP default (requirements section 9.2). Data arrives by hand through {@code POST /api/admin/trends/import}, so
- * this provider never fetches; scheduled ingestion only rescores. It can re-parse imported files from
+ * Default provider and default fallback (requirements section 9.2). Data arrives by hand through
+ * {@code POST /api/admin/trends/import}, so this provider never fetches; scheduled ingestion only rescores. It can re-parse imported files from
  * {@code provider_responses}.
  */
 @Component
-@ConditionalOnProperty(name = "app.trends.provider", havingValue = "csv", matchIfMissing = true)
+@ConditionalOnTrendsProvider("csv")
 class CsvTrendsProvider implements TrendsProvider {
 
 	private final JsonMapper jsonMapper;

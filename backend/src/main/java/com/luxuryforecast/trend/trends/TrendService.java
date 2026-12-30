@@ -7,7 +7,10 @@ import java.util.List;
 
 import com.luxuryforecast.trend.common.NotFoundException;
 import com.luxuryforecast.trend.common.PageResponse;
+import com.luxuryforecast.trend.config.AppProperties;
 import com.luxuryforecast.trend.content.TrendArticleRepository;
+import com.luxuryforecast.trend.region.RegionDataLookup;
+import com.luxuryforecast.trend.region.RegionDataLookup.RegionData;
 import com.luxuryforecast.trend.trends.TrendDtos.ArticleRef;
 import com.luxuryforecast.trend.trends.TrendDtos.InterestPoint;
 import com.luxuryforecast.trend.trends.TrendDtos.ScorePoint;
@@ -39,19 +42,32 @@ public class TrendService {
 
 	private final TrendArticleRepository trendArticles;
 
+	private final RegionDataLookup regionData;
+
+	private final List<String> presetRegions;
+
 	TrendService(TrendRepository trends, TrendInterestRepository interest, TrendScoreRepository scores,
-			TrendArticleRepository trendArticles) {
+			TrendArticleRepository trendArticles, RegionDataLookup regionData, AppProperties props) {
 		this.trends = trends;
 		this.interest = interest;
 		this.scores = scores;
 		this.trendArticles = trendArticles;
+		this.regionData = regionData;
+		this.presetRegions = props.trends().presetRegions();
 	}
 
-	@Cacheable(cacheNames = "topTrends", key = "#region + ':' + #category + ':' + #page + ':' + #size")
+	/**
+	 * Without {@link TrendsResponse#regionStatus()}. A result without scores is not cached, so it cannot hide the first
+	 * data of a region. Regions pulled on demand only list the terms that were pulled.
+	 */
+	@Cacheable(cacheNames = "topTrends", key = "#region + ':' + #category + ':' + #page + ':' + #size",
+			unless = "!#result.hasScores()")
 	public TrendsResponse topTrends(String region, TrendCategory category, int page, int size) {
-		var result = this.trends.findTopTrends(region, category, PageRequest.of(page, size));
-		Instant lastUpdated = this.scores.findLastScoredAt(region).orElse(null);
-		return new TrendsResponse(region, lastUpdated, SOURCE_LABEL, PageResponse.of(result));
+		PageRequest request = PageRequest.of(page, size);
+		var result = this.presetRegions.contains(region) ? this.trends.findTopTrends(region, category, request)
+				: this.trends.findScoredTrends(region, category, request);
+		Instant lastUpdated = this.regionData.find(region).map(RegionData::updatedAt).orElse(null);
+		return new TrendsResponse(region, lastUpdated, SOURCE_LABEL, PageResponse.of(result), null);
 	}
 
 	public TrendDetail detail(long id, String region) {

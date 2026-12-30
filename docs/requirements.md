@@ -289,7 +289,7 @@ Weekly checklist, kept the same every time:
 | --- | --- |
 | users | id, email, password_hash, role, default_region, created_at |
 | sources | id, name, type (rss or api), url, credibility_weight |
-| articles | id, source_id, url, title, content, published_at, embedding (vector) |
+| articles | id, source_id, url, title, title_hash, content, published_at, fetched_at, embedding (vector) |
 | trends | id, label, category (color, material, silhouette, product, aesthetic), first_seen_at, status |
 | trend_interest | trend_id, week_start, region (ISO 3166-2 code), interest |
 | provider_responses | id, provider, request_key, region, payload (jsonb), fetched_at, expires_at |
@@ -298,6 +298,7 @@ Weekly checklist, kept the same every time:
 | trend_scores | trend_id, scored_at, score, components (jsonb) |
 | competitors | id, user_id, brand_name, aliases |
 | competitor_activity | competitor_id, date, mention_count, z_score |
+| brand_attention | brand_key, date, page_views (Wikipedia, shared by all users tracking the brand) |
 | reports | id, user_id, status, content, citations (jsonb), created_at |
 
 Notes:
@@ -329,6 +330,7 @@ The backend exposes JSON endpoints under `/api`. Lists are paginated (`page`, `s
 | GET | /api/reports/{id}/export | Download as PDF | User |
 | POST | /api/admin/trends/import | Upload a Google Trends CSV with region, anchor term and date range | Admin |
 | POST | /internal/ingest | Run ingestion and scoring (called by GitHub Actions) | Secret header |
+| POST | /internal/ingest/content | Fetch the secondary sources and count competitor mentions (called every 4 hours by GitHub Actions) | Secret header |
 | GET | /actuator/health | Health check for the host | Public |
 
 ## 14. Non-functional requirements

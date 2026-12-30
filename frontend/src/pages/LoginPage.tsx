@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../auth/AuthContext'
+import { SlowServerHint } from '../components/Loading'
+import { describeError } from '../lib/errors'
 
 type Mode = 'login' | 'register'
 
@@ -27,7 +29,7 @@ export function LoginPage() {
       await (mode === 'login' ? login({ email, password }) : register({ email, password }))
       navigate(from, { replace: true })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong')
+      setError(e instanceof Error ? describeError(e) : 'Something went wrong')
     } finally {
       setSubmitting(false)
     }
@@ -76,6 +78,7 @@ export function LoginPage() {
         >
           {submitting ? 'Please wait…' : isLogin ? 'Sign in' : 'Register'}
         </button>
+        {submitting && <SlowServerHint />}
 
         <button
           type="button"

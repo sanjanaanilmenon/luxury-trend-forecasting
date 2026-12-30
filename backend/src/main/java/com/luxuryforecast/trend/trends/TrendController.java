@@ -1,13 +1,16 @@
 package com.luxuryforecast.trend.trends;
 
+import com.luxuryforecast.trend.common.CurrentUser;
 import com.luxuryforecast.trend.region.RegionService;
+import com.luxuryforecast.trend.region.RegionService.Selection;
 import com.luxuryforecast.trend.trends.TrendDtos.TrendDetail;
 import com.luxuryforecast.trend.trends.TrendDtos.TrendHistory;
 import com.luxuryforecast.trend.trends.TrendDtos.TrendsResponse;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
-import org.springframework.validation.annotation.Validated;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,7 +20,6 @@ import org.springframework.web.bind.annotation.RestController;
 /** Trend endpoints take {@code region} (ISO 3166-2); when omitted the default region is used. */
 @RestController
 @RequestMapping("/api/trends")
-@Validated
 class TrendController {
 
 	private final TrendService trendService;
@@ -30,12 +32,12 @@ class TrendController {
 	}
 
 	@GetMapping
-	TrendsResponse topTrends(@RequestParam(required = false) String region,
+	TrendsResponse topTrends(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String region,
 			@RequestParam(required = false) TrendCategory category,
 			@RequestParam(defaultValue = "0") @Min(0) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-		String code = this.regionService.resolve(region);
-		return this.trendService.topTrends(code, category, page, size);
+		Selection selected = this.regionService.select(region, CurrentUser.id(jwt));
+		return this.trendService.topTrends(selected.code(), category, page, size).withStatus(selected.status());
 	}
 
 	@GetMapping("/{id}")
